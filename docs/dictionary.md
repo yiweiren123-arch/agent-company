@@ -318,6 +318,7 @@ PK 后的数字表示复合主键顺序。时间以 UTC 保存。每一条关系
 | `version_id` | `TEXT` | PK2 | 稳定版本 ID |
 | `item_id` | `TEXT` | 必填 | 所属逻辑对象 |
 | `label` | `TEXT` | 必填 | 展示版本号，仅在对象内唯一 |
+| `revision_no` | `INTEGER` | 可空 | 同一对象内的版本顺序，历史顺序未知时留空 |
 | `origin` | `TEXT` | 必填 | 生成、历史导入、初始化、采用或上提 |
 | `run_id` | `TEXT` | 可空 | 生成该版本的执行记录，未知不编造 |
 | `source_ref` | `TEXT` | 必填 | 来源消息、提交、运行或受限交换凭据 |
@@ -328,6 +329,7 @@ PK 后的数字表示复合主键顺序。时间以 UTC 保存。每一条关系
 | `recorded_at` | `TEXT` | 必填 | 登记时间 |
 
 - 唯一组合　(scope_id, item_id, version_id)
+- 唯一组合　(scope_id, item_id, revision_no)
 - 唯一组合　(scope_id, item_id, label)
 - (scope_id, item_id) → [items](#items) (scope_id, item_id)
 - (scope_id, run_id) → [runs](#runs) (scope_id, run_id)
@@ -536,6 +538,7 @@ PK 后的数字表示复合主键顺序。时间以 UTC 保存。每一条关系
 | `item_key` | `utf8` | 必填 | 精确匹配键 |
 | `kind` | `utf8` | 必填 | 成果类型 |
 | `label` | `utf8` | 必填 | 本对象显示版本 |
+| `revision_no` | `int64` | 可空 | 对象内版本顺序，历史顺序未知时不参与最新版本选择 |
 | `summary` | `utf8` | 必填 | 对项目成员可见的描述 |
 | `facets_json` | `utf8` | 必填 | 使用范围与标签 |
 | `uri` | `utf8` | 可空 | 受控文件定位符 |

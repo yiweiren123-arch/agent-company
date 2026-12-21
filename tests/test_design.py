@@ -40,11 +40,13 @@ class Design(unittest.TestCase):
     def runrow(self,s,key,who,purpose):
         self.put("runs",s,key,"task","p","request",who,self.jobs[s,who],None,purpose,"model","harness",D,D,"succeeded",10,"ok")
 
-    def version(self,s,key,kind,item=None,origin="seed",run=None,sealed=True,digest=HASH):
+    def version(self,s,key,kind,item=None,origin="seed",run=None,sealed=True,digest=HASH,revision=None):
         item=item or key
         if not self.q("select 1 from items where scope_id=? and item_id=?",(s,item)).fetchone():
             self.put("items",s,item,kind,"art/"+item,item)
-        self.put("versions",s,key,item,key,origin,run,"message:x","asset:"+key if digest else None,digest,"{}","sample",D)
+        if revision is None and origin!="historical":
+            revision=self.q("select coalesce(max(revision_no),0)+1 from versions where scope_id=? and item_id=?",(s,item)).fetchone()[0]
+        self.put("versions",s,key,item,key,revision,origin,run,"message:x","asset:"+key if digest else None,digest,"{}","sample",D)
         if sealed:
             self.put("seals",s,key,HASH,D)
 
@@ -223,6 +225,48 @@ class Design(unittest.TestCase):
         self.assertEqual(data,[("p","w","msg")])
 
 
+    def latest(self,scope="cafe",key="art/turn"):
+        script=(ROOT/"schema/queries.sql").read_text(encoding="utf8")
+        stmt=re.search(r"-- \[latest_skill\].*?\n([^;]+);",script,re.S).group(1)
+        row=self.q(stmt,dict(scope=scope,key=key)).fetchone()
+        return row[2] if row else None
+
+    def test_latest_skill_and_production_are_independent(self):
+        self.version("cafe","V2.9","skill",item="turn",revision=9)
+        self.approve("cafe","V2.9")
+        self.bundle(skill="V2.9")
+        self.check()
+        self.approve("cafe","b1")
+        self.publish()
+        self.version("cafe","V2.10","skill",item="turn",revision=10)
+        self.version("cafe","V2.11","skill",item="turn",revision=11)
+        self.assertEqual(self.latest(),"V2.9")
+        self.approve("cafe","V2.10")
+        self.approve("cafe","V2.9")
+        self.assertEqual(self.latest(),"V2.10")
+        self.assertEqual(self.live(),[("b1",)])
+        self.withdraw("cafe","V2.10")
+        self.assertEqual(self.latest(),"V2.9")
+        self.withdraw("cafe","V2.9")
+        self.assertIsNone(self.latest())
+        self.assertEqual(self.live(),[])
+
+    def test_latest_skill_excludes_unknown_order_blocked_and_foreign(self):
+        self.version("cafe","legacy","skill",item="turn",origin="historical")
+        self.approve("cafe","legacy")
+        self.version("other","external","skill",item="turn",revision=100)
+        self.approve("other","external")
+        self.assertIsNone(self.latest())
+        self.bundle()
+        self.version("cafe","new","skill",item="turn",revision=2)
+        self.approve("cafe","new")
+        self.assertEqual(self.latest(),"new")
+        self.check(key="new",result="blocked")
+        self.assertIsNone(self.latest())
+        self.assertIsNone(self.latest(key="art/art"))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.version("cafe","duplicate","skill",item="turn",revision=2)
+
     def test_queries(self):
         self.ready()
         self.put("task_prompts","cafe","task","ask","follow_up")
@@ -231,7 +275,7 @@ class Design(unittest.TestCase):
         params=dict(scope="cafe",key="art/set",prompt="p",version="b1",employee="w",milestone="m")
         script=(ROOT/"schema/queries.sql").read_text(encoding="utf8")
         queries=dict(re.findall(r"-- \[(\w+)\].*?\n([^;]+);",script,re.S))
-        self.assertEqual(len(queries),8)
+        self.assertEqual(len(queries),9)
         output={k:self.q(stmt,params).fetchall() for k,stmt in queries.items()}
         self.assertEqual({r[5] for r in output["resolve"]},{"skill","art","test"})
         self.assertEqual({r[0] for r in output["trace"]},{"skill","art","test","b1"})

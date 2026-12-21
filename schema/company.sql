@@ -145,6 +145,7 @@ CREATE TABLE versions (
   version_id TEXT NOT NULL, -- 稳定版本 ID
   item_id TEXT NOT NULL, -- 所属逻辑对象
   label TEXT NOT NULL, -- 展示版本号，仅在对象内唯一
+  revision_no INTEGER CHECK(revision_no>0), -- 同一对象内的版本顺序，历史顺序未知时留空
   origin TEXT NOT NULL CHECK(origin IN ('run','historical','seed','adopt','promote')), -- 生成、历史导入、初始化、采用或上提
   run_id TEXT, -- 生成该版本的执行记录，未知不编造
   source_ref TEXT NOT NULL, -- 来源消息、提交、运行或受限交换凭据
@@ -155,6 +156,8 @@ CREATE TABLE versions (
   recorded_at TEXT NOT NULL, -- 登记时间
   PRIMARY KEY(scope_id,version_id),
   UNIQUE(scope_id,item_id,label),
+  UNIQUE(scope_id,item_id,revision_no),
+  CHECK(origin='historical' OR revision_no IS NOT NULL),
   UNIQUE(scope_id,item_id,version_id),
   CHECK((origin='run')=(run_id IS NOT NULL)),
   CHECK((uri IS NULL)=(sha256 IS NULL)),

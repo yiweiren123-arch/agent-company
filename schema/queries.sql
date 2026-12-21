@@ -1,4 +1,12 @@
 -- 只读示例。调用者先按成员身份授权，所有参数均用绑定值。各查询可独立执行。
+-- [latest_skill] 只在同一空间和确切 Skill 内，按版本顺序选当前仍合格的最高版。用于发现和评估升级。
+SELECT v.scope_id,v.item_key,v.version_id,v.label,v.revision_no,v.uri,v.sha256
+FROM version_info v JOIN approved_units a USING(scope_id,version_id)
+WHERE v.scope_id=:scope AND v.item_key=:key AND v.kind='skill'
+  AND v.revision_no IS NOT NULL
+ORDER BY v.revision_no DESC
+LIMIT 1;
+
 -- [resolve] 取出当前组合及其精确依赖。零行意味着不能自动开工。
 SELECT pc.scope_id,pc.item_key,pc.version_id AS bundle,l.relation,
        v.item_key AS dependency,v.version_id,v.kind,v.label,v.uri,v.sha256
