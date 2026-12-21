@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Company · 架构与数据字典</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:22px}body{margin:0;background:#f7f7f2;color:#1b302b;font:15px/1.75 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1240px;padding:0 clamp(16px,4vw,56px) 60px;margin:auto}
+header{display:flex;align-items:center;gap:16px;padding:24px 0;border-bottom:1px solid #cdd6cc}
+header b{letter-spacing:1.5px;font:600 16px ui-monospace,monospace}header small{margin-left:auto}
+h1,h2,h3,p{margin:0 0 10px}h1{font-size:clamp(26px,4vw,40px);letter-spacing:-.04em;line-height:1.35}
+h2{font-size:24px;line-height:1.5;overflow-wrap:anywhere}h3{font-size:14px;margin:18px 0 5px}
+small,.k{color:#34645b;font-size:12px;letter-spacing:.05em}a{color:#006755;text-underline-offset:4px}
+.intro{padding:34px 0 18px}.intro p{max-width:780px;color:#456259}
+.links{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px}.lane{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.lane section{border-top:3px solid #167664;padding:14px;background:#e7efea}.lane section:nth-child(2){background:#f3eadb;border-color:#95692e}.lane section:nth-child(3){background:#e7ecf5;border-color:#476799}
+.lane a{display:inline-block;font-size:14px;font-weight:560}.lane b{display:block;font-size:16px;margin-bottom:4px}
+.lane p{font-size:14px;margin:8px 0 0}.info{font-size:14px;margin:18px 0 25px}
+.layout{display:grid;grid-template-columns:235px minmax(0,1fr);gap:24px;align-items:start}
+nav{position:sticky;top:10px;max-height:calc(100vh - 22px);overflow:auto;padding-right:10px}
+#navlinks a{display:block;text-decoration:none;padding:3px 8px;font:14px/1.65 ui-monospace,monospace;border-radius:4px}
+#navlinks a:hover,#navlinks a.on{background:#dce9e1;color:#17423a}
+#navlinks h3{margin:12px 0 2px;color:#51695f}
+input{padding:10px;width:100%;border-radius:6px;border:1px solid #b0bfb7;font-size:15px;background:white}
+article{background:white;border:1px solid #d6ded6;border-radius:9px;padding:clamp(14px,2.5vw,28px);margin-bottom:14px}
+article:target{border-color:#167664}article h2{font-family:ui-monospace,monospace}
+table{table-layout:fixed;width:100%;border-collapse:collapse;font-size:14px;margin:16px 0}
+th,td{padding:8px 6px;text-align:left;overflow-wrap:anywhere;vertical-align:top;border-bottom:1px solid #e3e8e4}
+th{background:#eef2ee;font-size:13px;color:#435d54}td:first-child{font-family:ui-monospace,monospace}
+th:first-child{width:24%}th:nth-child(2){width:16%}th:nth-child(3){width:15%}
+.edge{display:block;font:13px/1.6 ui-monospace,monospace;padding:4px 0;overflow-wrap:anywhere}
+details{margin-top:16px}summary{cursor:pointer;color:#42594f;font-size:14px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7f5;font-size:13px;padding:12px}
+[hidden]{display:none!important}#empty{padding:12px;color:#80521c}
+@media(max-width:760px){.lane,.layout{grid-template-columns:1fr}nav{position:static;max-height:none}#navlinks{max-height:195px;overflow:auto}th,td{font-size:12px;padding:6px 3px}header{flex-wrap:wrap}article{padding:12px}.edge{font-size:12px}}
+</style>
+</head><body><main>
+<header><b>AGENT COMPANY</b><small>RFC 0001　/　评审草案</small></header>
+<section class="intro"><h1>一次交付，怎样追溯到最初的要求？</h1>
+<p>公司沉淀方法，项目保留自己的事实。猫咖是第一个接入案例。下面是表结构和关联方式，未导入任何项目数据。</p>
+<div class="links"><a href="README.md">设计摘要</a><a href="docs/architecture.md">公司与项目边界</a><a href="docs/lineage.md">验收与血缘图</a><a href="docs/cafe.md">猫咖案例</a><a href="schema/company.sql">SQLite 契约</a></div></section>
+<div class="lane">
+<section><b>01　Owner 追溯结果</b><a href="#prompts">Prompt</a> → <a href="#task_prompts">意图</a> → <a href="#runs">执行</a> → <a href="#deliveries">交付</a><p>同一条“通过，接着做动画”可以触发两种不同的动作。</p></section>
+<section><b>02　Leader 追查漏检</b><a href="#incidents">缺陷</a> → <a href="#incident_actions">处置</a> → <a href="#checks">实测</a> → <a href="#reviews">裁决</a><p>从相邻帧跳变查到失败样本、谁做了审核和新增的测试。</p></section>
+<section><b>03　新 Agent 选择基准</b><a href="#publications">指针</a> → <a href="#version_links">依赖</a> → <a href="#versions">版本</a> → <a href="#run_inputs">使用</a><p>核实依赖后只拿到生效组合。上游撤回时停止推荐。</p></section>
+</div>
+<p class="info">27 张业务表 · 6 张 Lance 投影　　点击表名或外键跳转。PK 数字表示复合主键顺序。</p>
+<div class="layout"><nav><input type="search" id="q" aria-label="查询表和字段" placeholder="查表名、字段或中文含义"><div id="navlinks"><h3>边界</h3><a href="#scopes">scopes</a><a href="#actors">actors</a><a href="#memberships">memberships</a><a href="#events">events</a><h3>需求</h3><a href="#sessions">sessions</a><a href="#prompts">prompts</a><a href="#prompt_links">prompt_links</a><a href="#milestones">milestones</a><a href="#tasks">tasks</a><a href="#task_prompts">task_prompts</a><a href="#prompt_refs">prompt_refs</a><h3>执行</h3><a href="#employee_events">employee_events</a><a href="#runs">runs</a><a href="#run_inputs">run_inputs</a><a href="#handoffs">handoffs</a><h3>成果</h3><a href="#items">items</a><a href="#versions">versions</a><a href="#version_links">version_links</a><a href="#seals">seals</a><h3>验收</h3><a href="#checks">checks</a><a href="#reviews">reviews</a><a href="#incidents">incidents</a><a href="#incident_actions">incident_actions</a><h3>发布</h3><a href="#transfers">transfers</a><a href="#publications">publications</a><a href="#deliveries">deliveries</a><a href="#delivery_items">delivery_items</a><h3>Lance</h3><a href="#lance_catalog">lance_catalog</a><a href="#lance_lineage">lance_lineage</a><a href="#lance_employee">lance_employee</a><a href="#lance_prompt_effects">lance_prompt_effects</a><a href="#lance_lessons">lance_lessons</a><a href="#lance_embeddings">lance_embeddings</a></div></nav>
+<div><div id="empty" hidden>没有匹配项，请试试「审批」或「version_id」。</div><article id="scopes"><small>边界　/　SQLite</small><h2>scopes</h2><p>一家公司及其项目，每个空间拥有独立的命名和权限范围。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间标识。公司固定为 org，项目使用稳定 ID</td></tr><tr><td>kind</td><td>TEXT</td><td>必填</td><td>空间类型</td></tr><tr><td>slug</td><td>TEXT</td><td>必填</td><td>供命令行使用的短名</td></tr><tr><td>title</td><td>TEXT</td><td>必填</td><td>显示名称</td></tr><tr><td>repo_uri</td><td>TEXT</td><td>必填</td><td>不带凭据的仓库标识</td></tr></tbody></table><p>另有唯一约束　repo_uri　/　slug</p><h3>被哪些表引用</h3><a class="edge" href="#memberships">memberships (scope_id) → (scope_id)</a><a class="edge" href="#sessions">sessions (scope_id) → (scope_id)</a><a class="edge" href="#tasks">tasks (scope_id) → (scope_id)</a><a class="edge" href="#items">items (scope_id) → (scope_id)</a><a class="edge" href="#events">events (scope_id) → (scope_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE scopes (
+  scope_id TEXT PRIMARY KEY, -- 空间标识。公司固定为 org，项目使用稳定 ID
+  kind TEXT NOT NULL CHECK(kind IN (&#x27;company&#x27;,&#x27;project&#x27;)), -- 空间类型
+  slug TEXT NOT NULL UNIQUE, -- 供命令行使用的短名
+  title TEXT NOT NULL, -- 显示名称
+  repo_uri TEXT NOT NULL UNIQUE, -- 不带凭据的仓库标识
+  CHECK((kind=&#x27;company&#x27;)=(scope_id=&#x27;org&#x27;))
+) STRICT</pre></details></article>
+<article id="actors"><small>边界　/　SQLite</small><h2>actors</h2><p>人与 Agent 的公司身份。名称允许改变，ID 永不复用。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>actor_id</td><td>TEXT</td><td>PK1</td><td>公司范围内的稳定 ID</td></tr><tr><td>kind</td><td>TEXT</td><td>必填</td><td>人类项目负责人或 Agent 员工</td></tr><tr><td>display_name</td><td>TEXT</td><td>必填</td><td>当前显示名</td></tr><tr><td>created_at</td><td>TEXT</td><td>必填</td><td>身份创建时间</td></tr></tbody></table><h3>被哪些表引用</h3><a class="edge" href="#memberships">memberships (actor_id) → (actor_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE actors (
+  actor_id TEXT PRIMARY KEY, -- 公司范围内的稳定 ID
+  kind TEXT NOT NULL CHECK(kind IN (&#x27;owner&#x27;,&#x27;employee&#x27;)), -- 人类项目负责人或 Agent 员工
+  display_name TEXT NOT NULL, -- 当前显示名
+  created_at TEXT NOT NULL -- 身份创建时间
+) STRICT</pre></details></article>
+<article id="memberships"><small>边界　/　SQLite</small><h2>memberships</h2><p>哪些身份能进入哪些空间。退出只标记失效，历史记录继续有效。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>授权空间</td></tr><tr><td>actor_id</td><td>TEXT</td><td>PK2</td><td>被授权主体</td></tr><tr><td>access</td><td>TEXT</td><td>必填</td><td>当前权限级别</td></tr><tr><td>active</td><td>INTEGER</td><td>必填 / 默认 1</td><td>当前授权是否生效</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#scopes">(scope_id) → scopes (scope_id)</a><a class="edge" href="#actors">(actor_id) → actors (actor_id)</a><h3>被哪些表引用</h3><a class="edge" href="#prompts">prompts (scope_id, owner_id) → (scope_id, actor_id)</a><a class="edge" href="#employee_events">employee_events (scope_id, employee_id) → (scope_id, actor_id)</a><a class="edge" href="#employee_events">employee_events (scope_id, decided_by) → (scope_id, actor_id)</a><a class="edge" href="#reviews">reviews (scope_id, reviewer_id) → (scope_id, actor_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE memberships (
+  scope_id TEXT NOT NULL, -- 授权空间
+  actor_id TEXT NOT NULL, -- 被授权主体
+  access TEXT NOT NULL CHECK(access IN (&#x27;owner&#x27;,&#x27;leader&#x27;,&#x27;worker&#x27;,&#x27;reader&#x27;)), -- 当前权限级别
+  active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)), -- 当前授权是否生效
+  PRIMARY KEY(scope_id,actor_id),
+  FOREIGN KEY(scope_id) REFERENCES scopes,
+  FOREIGN KEY(actor_id) REFERENCES actors
+) STRICT</pre></details></article>
+<article id="events"><small>边界　/　SQLite</small><h2>events</h2><p>采集幂等与下游同步日志。同一事务保存来源及投影变更清单。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>event_no</td><td>INTEGER</td><td>PK1</td><td>全局单调水位</td></tr><tr><td>scope_id</td><td>TEXT</td><td>必填</td><td>事件空间</td></tr><tr><td>source_key</td><td>TEXT</td><td>必填</td><td>来源系统、会话、消息、修订及事件类型组成的去重键</td></tr><tr><td>event_type</td><td>TEXT</td><td>必填</td><td>输入、成员变更、登记、审批、交付或结束等类型</td></tr><tr><td>payload_ref</td><td>TEXT</td><td>必填</td><td>私有事件摘要与受影响记录清单的定位符</td></tr><tr><td>payload_sha256</td><td>TEXT</td><td>必填</td><td>可用于检测相同 ID 的不同内容</td></tr><tr><td>captured_at</td><td>TEXT</td><td>必填</td><td>接收时间</td></tr></tbody></table><p>另有唯一约束　scope_id, source_key</p><h3>引用上游</h3><a class="edge" href="#scopes">(scope_id) → scopes (scope_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE events (
+  event_no INTEGER PRIMARY KEY AUTOINCREMENT, -- 全局单调水位
+  scope_id TEXT NOT NULL, -- 事件空间
+  source_key TEXT NOT NULL, -- 来源系统、会话、消息、修订及事件类型组成的去重键
+  event_type TEXT NOT NULL, -- 输入、成员变更、登记、审批、交付或结束等类型
+  payload_ref TEXT NOT NULL, -- 私有事件摘要与受影响记录清单的定位符
+  payload_sha256 TEXT NOT NULL CHECK(length(payload_sha256)=64), -- 可用于检测相同 ID 的不同内容
+  captured_at TEXT NOT NULL, -- 接收时间
+  UNIQUE(scope_id,source_key),
+  FOREIGN KEY(scope_id) REFERENCES scopes
+) STRICT</pre></details></article>
+<article id="sessions"><small>需求　/　SQLite</small><h2>sessions</h2><p>对话容器。一次会话可以跨里程碑，标题不能用作身份。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>所属空间</td></tr><tr><td>session_id</td><td>TEXT</td><td>PK2</td><td>归一化的会话 ID</td></tr><tr><td>source</td><td>TEXT</td><td>必填</td><td>来源系统与实例</td></tr><tr><td>external_id</td><td>TEXT</td><td>必填</td><td>来源会话 ID</td></tr><tr><td>title</td><td>TEXT</td><td>必填</td><td>最近一次同步的会话名</td></tr><tr><td>start_reason</td><td>TEXT</td><td>可空</td><td>开始目的，未知可空</td></tr><tr><td>end_reason</td><td>TEXT</td><td>可空</td><td>结束或中断原因，未知可空</td></tr><tr><td>started_at</td><td>TEXT</td><td>可空</td><td>来源开始时间</td></tr><tr><td>ended_at</td><td>TEXT</td><td>可空</td><td>结束时间。未知或未结束时为空</td></tr><tr><td>state</td><td>TEXT</td><td>必填</td><td>会话状态</td></tr></tbody></table><p>另有唯一约束　scope_id, source, external_id</p><h3>引用上游</h3><a class="edge" href="#scopes">(scope_id) → scopes (scope_id)</a><h3>被哪些表引用</h3><a class="edge" href="#prompts">prompts (scope_id, session_id) → (scope_id, session_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE sessions (
+  scope_id TEXT NOT NULL, -- 所属空间
+  session_id TEXT NOT NULL, -- 归一化的会话 ID
+  source TEXT NOT NULL, -- 来源系统与实例
+  external_id TEXT NOT NULL, -- 来源会话 ID
+  title TEXT NOT NULL, -- 最近一次同步的会话名
+  start_reason TEXT, -- 开始目的，未知可空
+  end_reason TEXT, -- 结束或中断原因，未知可空
+  started_at TEXT, -- 来源开始时间
+  ended_at TEXT, -- 结束时间。未知或未结束时为空
+  state TEXT NOT NULL CHECK(state IN (&#x27;open&#x27;,&#x27;closed&#x27;,&#x27;interrupted&#x27;,&#x27;unknown&#x27;)), -- 会话状态
+  PRIMARY KEY(scope_id,session_id),
+  UNIQUE(scope_id,source,external_id),
+  FOREIGN KEY(scope_id) REFERENCES scopes
+) STRICT</pre></details></article>
+<article id="prompts"><small>需求　/　SQLite</small><h2>prompts</h2><p>一条 Owner 输入只入账一次。原话通过受限内容引用访问。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>prompt_id</td><td>TEXT</td><td>PK2</td><td>内部消息 ID</td></tr><tr><td>session_id</td><td>TEXT</td><td>必填</td><td>所属会话</td></tr><tr><td>source_msg_id</td><td>TEXT</td><td>必填</td><td>来源消息或编辑修订 ID</td></tr><tr><td>seq</td><td>INTEGER</td><td>必填</td><td>来源会话内稳定顺序</td></tr><tr><td>owner_id</td><td>TEXT</td><td>必填</td><td>作者 ID</td></tr><tr><td>author_label</td><td>TEXT</td><td>必填</td><td>当时显示名</td></tr><tr><td>session_label</td><td>TEXT</td><td>必填</td><td>当时会话名</td></tr><tr><td>body_ref</td><td>TEXT</td><td>必填</td><td>私有原文或可核实的脱敏副本定位符</td></tr><tr><td>body_sha256</td><td>TEXT</td><td>必填</td><td>对应保存内容的摘要</td></tr><tr><td>sent_at</td><td>TEXT</td><td>可空</td><td>原始发送时间，未知不可用导入时间冒充</td></tr><tr><td>captured_at</td><td>TEXT</td><td>必填</td><td>采集时间</td></tr><tr><td>sensitivity</td><td>TEXT</td><td>必填</td><td>读取和导出级别</td></tr></tbody></table><p>另有唯一约束　scope_id, session_id, seq　/　scope_id, session_id, source_msg_id</p><h3>引用上游</h3><a class="edge" href="#sessions">(scope_id, session_id) → sessions (scope_id, session_id)</a><a class="edge" href="#memberships">(scope_id, owner_id) → memberships (scope_id, actor_id)</a><h3>被哪些表引用</h3><a class="edge" href="#prompt_links">prompt_links (scope_id, from_prompt) → (scope_id, prompt_id)</a><a class="edge" href="#prompt_links">prompt_links (scope_id, to_prompt) → (scope_id, prompt_id)</a><a class="edge" href="#milestones">milestones (scope_id, opened_by) → (scope_id, prompt_id)</a><a class="edge" href="#task_prompts">task_prompts (scope_id, prompt_id) → (scope_id, prompt_id)</a><a class="edge" href="#employee_events">employee_events (scope_id, prompt_id) → (scope_id, prompt_id)</a><a class="edge" href="#reviews">reviews (scope_id, prompt_id) → (scope_id, prompt_id)</a><a class="edge" href="#incidents">incidents (scope_id, found_by_prompt) → (scope_id, prompt_id)</a><a class="edge" href="#publications">publications (scope_id, prompt_id) → (scope_id, prompt_id)</a><a class="edge" href="#prompt_refs">prompt_refs (scope_id, prompt_id) → (scope_id, prompt_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE prompts (
+  scope_id TEXT NOT NULL, -- 空间
+  prompt_id TEXT NOT NULL, -- 内部消息 ID
+  session_id TEXT NOT NULL, -- 所属会话
+  source_msg_id TEXT NOT NULL, -- 来源消息或编辑修订 ID
+  seq INTEGER NOT NULL CHECK(seq&gt;0), -- 来源会话内稳定顺序
+  owner_id TEXT NOT NULL, -- 作者 ID
+  author_label TEXT NOT NULL, -- 当时显示名
+  session_label TEXT NOT NULL, -- 当时会话名
+  body_ref TEXT NOT NULL, -- 私有原文或可核实的脱敏副本定位符
+  body_sha256 TEXT NOT NULL CHECK(length(body_sha256)=64), -- 对应保存内容的摘要
+  sent_at TEXT, -- 原始发送时间，未知不可用导入时间冒充
+  captured_at TEXT NOT NULL, -- 采集时间
+  sensitivity TEXT NOT NULL CHECK(sensitivity IN (&#x27;private&#x27;,&#x27;restricted&#x27;,&#x27;redacted&#x27;)), -- 读取和导出级别
+  PRIMARY KEY(scope_id,prompt_id),
+  UNIQUE(scope_id,session_id,source_msg_id),
+  UNIQUE(scope_id,session_id,seq),
+  FOREIGN KEY(scope_id,session_id) REFERENCES sessions,
+  FOREIGN KEY(scope_id,owner_id) REFERENCES memberships
+) STRICT</pre></details></article>
+<article id="prompt_links"><small>需求　/　SQLite</small><h2>prompt_links</h2><p>跨消息语义关系，包括跨会话纠正。时间相邻不自动代表因果。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>from_prompt</td><td>TEXT</td><td>PK2</td><td>后来的消息</td></tr><tr><td>to_prompt</td><td>TEXT</td><td>PK3</td><td>关联的原消息</td></tr><tr><td>relation</td><td>TEXT</td><td>PK4</td><td>消息关系</td></tr><tr><td>basis</td><td>TEXT</td><td>必填</td><td>直接引用、推断或确认</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#prompts">(scope_id, from_prompt) → prompts (scope_id, prompt_id)</a><a class="edge" href="#prompts">(scope_id, to_prompt) → prompts (scope_id, prompt_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE prompt_links (
+  scope_id TEXT NOT NULL, -- 空间
+  from_prompt TEXT NOT NULL, -- 后来的消息
+  to_prompt TEXT NOT NULL, -- 关联的原消息
+  relation TEXT NOT NULL CHECK(relation IN (&#x27;continues&#x27;,&#x27;corrects&#x27;,&#x27;supersedes&#x27;,&#x27;answers&#x27;,&#x27;clarifies&#x27;)), -- 消息关系
+  basis TEXT NOT NULL CHECK(basis IN (&#x27;explicit&#x27;,&#x27;inferred&#x27;,&#x27;confirmed&#x27;)), -- 直接引用、推断或确认
+  PRIMARY KEY(scope_id,from_prompt,to_prompt,relation),
+  CHECK(from_prompt&lt;&gt;to_prompt),
+  FOREIGN KEY(scope_id,from_prompt) REFERENCES prompts,
+  FOREIGN KEY(scope_id,to_prompt) REFERENCES prompts
+) STRICT</pre></details></article>
+<article id="milestones"><small>需求　/　SQLite</small><h2>milestones</h2><p>一次可复盘的交付目标，允许跨会话。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>milestone_id</td><td>TEXT</td><td>PK2</td><td>里程碑 ID</td></tr><tr><td>title</td><td>TEXT</td><td>必填</td><td>名称</td></tr><tr><td>outcome</td><td>TEXT</td><td>必填</td><td>验收目标与成功口径</td></tr><tr><td>opened_by</td><td>TEXT</td><td>必填</td><td>发起消息</td></tr><tr><td>opened_at</td><td>TEXT</td><td>必填</td><td>开始时间</td></tr><tr><td>closed_at</td><td>TEXT</td><td>可空</td><td>关闭时间</td></tr><tr><td>close_reason</td><td>TEXT</td><td>可空</td><td>完成、撤销或被替代的依据</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#prompts">(scope_id, opened_by) → prompts (scope_id, prompt_id)</a><h3>被哪些表引用</h3><a class="edge" href="#tasks">tasks (scope_id, milestone_id) → (scope_id, milestone_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE milestones (
+  scope_id TEXT NOT NULL, -- 空间
+  milestone_id TEXT NOT NULL, -- 里程碑 ID
+  title TEXT NOT NULL, -- 名称
+  outcome TEXT NOT NULL, -- 验收目标与成功口径
+  opened_by TEXT NOT NULL, -- 发起消息
+  opened_at TEXT NOT NULL, -- 开始时间
+  closed_at TEXT, -- 关闭时间
+  close_reason TEXT, -- 完成、撤销或被替代的依据
+  PRIMARY KEY(scope_id,milestone_id),
+  FOREIGN KEY(scope_id,opened_by) REFERENCES prompts,
+  CHECK(closed_at IS NULL OR close_reason IS NOT NULL)
+) STRICT</pre></details></article>
+<article id="tasks"><small>需求　/　SQLite</small><h2>tasks</h2><p>可独立验收的一次工作。变更需求用后续消息或新任务追踪。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>task_id</td><td>TEXT</td><td>PK2</td><td>任务 ID</td></tr><tr><td>milestone_id</td><td>TEXT</td><td>可空</td><td>所属里程碑，咨询可为空</td></tr><tr><td>parent_task_id</td><td>TEXT</td><td>可空</td><td>上层任务</td></tr><tr><td>module</td><td>TEXT</td><td>必填</td><td>模块短名</td></tr><tr><td>goal</td><td>TEXT</td><td>必填</td><td>要实现的结果</td></tr><tr><td>acceptance</td><td>TEXT</td><td>必填</td><td>可观察的验收标准</td></tr><tr><td>protected_scope</td><td>TEXT</td><td>必填</td><td>不允许改变的内容</td></tr><tr><td>state</td><td>TEXT</td><td>必填</td><td>当前状态</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#scopes">(scope_id) → scopes (scope_id)</a><a class="edge" href="#milestones">(scope_id, milestone_id) → milestones (scope_id, milestone_id)</a><a class="edge" href="#tasks">(scope_id, parent_task_id) → tasks (scope_id, task_id)</a><h3>被哪些表引用</h3><a class="edge" href="#tasks">tasks (scope_id, parent_task_id) → (scope_id, task_id)</a><a class="edge" href="#task_prompts">task_prompts (scope_id, task_id) → (scope_id, task_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE tasks (
+  scope_id TEXT NOT NULL, -- 空间
+  task_id TEXT NOT NULL, -- 任务 ID
+  milestone_id TEXT, -- 所属里程碑，咨询可为空
+  parent_task_id TEXT, -- 上层任务
+  module TEXT NOT NULL, -- 模块短名
+  goal TEXT NOT NULL, -- 要实现的结果
+  acceptance TEXT NOT NULL, -- 可观察的验收标准
+  protected_scope TEXT NOT NULL, -- 不允许改变的内容
+  state TEXT NOT NULL CHECK(state IN (&#x27;planned&#x27;,&#x27;active&#x27;,&#x27;blocked&#x27;,&#x27;review&#x27;,&#x27;done&#x27;,&#x27;cancelled&#x27;)), -- 当前状态
+  PRIMARY KEY(scope_id,task_id),
+  CHECK(parent_task_id IS NULL OR parent_task_id&lt;&gt;task_id),
+  FOREIGN KEY(scope_id) REFERENCES scopes,
+  FOREIGN KEY(scope_id,milestone_id) REFERENCES milestones,
+  FOREIGN KEY(scope_id,parent_task_id) REFERENCES tasks
+) STRICT</pre></details></article>
+<article id="task_prompts"><small>需求　/　SQLite</small><h2>task_prompts</h2><p>多对多。一条消息可同时批准旧成果、发起新工作和追问交付。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>task_id</td><td>TEXT</td><td>PK2</td><td>被影响任务</td></tr><tr><td>prompt_id</td><td>TEXT</td><td>PK3</td><td>关联输入</td></tr><tr><td>intent</td><td>TEXT</td><td>PK4</td><td>对该任务的具体意图</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#tasks">(scope_id, task_id) → tasks (scope_id, task_id)</a><a class="edge" href="#prompts">(scope_id, prompt_id) → prompts (scope_id, prompt_id)</a><h3>被哪些表引用</h3><a class="edge" href="#runs">runs (scope_id, task_id, trigger_id, trigger_intent) → (scope_id, task_id, prompt_id, intent)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE task_prompts (
+  scope_id TEXT NOT NULL, -- 空间
+  task_id TEXT NOT NULL, -- 被影响任务
+  prompt_id TEXT NOT NULL, -- 关联输入
+  intent TEXT NOT NULL CHECK(intent IN (&#x27;request&#x27;,&#x27;clarify&#x27;,&#x27;correct&#x27;,&#x27;approve&#x27;,&#x27;reject&#x27;,&#x27;follow_up&#x27;,&#x27;explore&#x27;,&#x27;redirect&#x27;)), -- 对该任务的具体意图
+  PRIMARY KEY(scope_id,task_id,prompt_id,intent),
+  FOREIGN KEY(scope_id,task_id) REFERENCES tasks,
+  FOREIGN KEY(scope_id,prompt_id) REFERENCES prompts
+) STRICT</pre></details></article>
+<article id="prompt_refs"><small>需求　/　SQLite</small><h2>prompt_refs</h2><p>消息直接引用的版本或历史回复，缺失执行细节时仍能保留可核实的来源。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>prompt_id</td><td>TEXT</td><td>PK2</td><td>Owner 消息</td></tr><tr><td>version_id</td><td>TEXT</td><td>PK3</td><td>附件、提及的对象或回复</td></tr><tr><td>relation</td><td>TEXT</td><td>PK4</td><td>关系类型，不能替代正式审核</td></tr><tr><td>source_ref</td><td>TEXT</td><td>必填</td><td>原始出处</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#prompts">(scope_id, prompt_id) → prompts (scope_id, prompt_id)</a><a class="edge" href="#versions">(scope_id, version_id) → versions (scope_id, version_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE prompt_refs (
+  scope_id TEXT NOT NULL, -- 空间
+  prompt_id TEXT NOT NULL, -- Owner 消息
+  version_id TEXT NOT NULL, -- 附件、提及的对象或回复
+  relation TEXT NOT NULL CHECK(relation IN (&#x27;attached&#x27;,&#x27;mentions&#x27;,&#x27;reported_result&#x27;,&#x27;feedback&#x27;,&#x27;reply&#x27;)), -- 关系类型，不能替代正式审核
+  source_ref TEXT NOT NULL, -- 原始出处
+  PRIMARY KEY(scope_id,prompt_id,version_id,relation),
+  FOREIGN KEY(scope_id,prompt_id) REFERENCES prompts,
+  FOREIGN KEY(scope_id,version_id) REFERENCES versions
+) STRICT</pre></details></article>
+<article id="employee_events"><small>执行　/　SQLite</small><h2>employee_events</h2><p>公司任用与项目岗位历史，追加事件。换配置、离任、停用和恢复都保留理由。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>event_no</td><td>INTEGER</td><td>PK1</td><td>决策记录序号</td></tr><tr><td>scope_id</td><td>TEXT</td><td>必填</td><td>公司或项目</td></tr><tr><td>employee_id</td><td>TEXT</td><td>必填</td><td>员工身份</td></tr><tr><td>state</td><td>TEXT</td><td>必填</td><td>本空间的任用状态</td></tr><tr><td>profile_id</td><td>TEXT</td><td>可空</td><td>角色、职责、模型偏好和交接要求的配置版本</td></tr><tr><td>decided_by</td><td>TEXT</td><td>必填</td><td>作出决策的成员</td></tr><tr><td>reason</td><td>TEXT</td><td>必填</td><td>事实与可观察理由</td></tr><tr><td>evidence_id</td><td>TEXT</td><td>可空</td><td>关联复核证据</td></tr><tr><td>prompt_id</td><td>TEXT</td><td>可空</td><td>触发决策的 Owner 消息，初始化可空</td></tr><tr><td>recorded_at</td><td>TEXT</td><td>必填</td><td>变更时间</td></tr></tbody></table><p>另有唯一约束　scope_id, employee_id, event_no</p><h3>引用上游</h3><a class="edge" href="#memberships">(scope_id, employee_id) → memberships (scope_id, actor_id)</a><a class="edge" href="#seals">(scope_id, profile_id) → seals (scope_id, version_id)</a><a class="edge" href="#memberships">(scope_id, decided_by) → memberships (scope_id, actor_id)</a><a class="edge" href="#versions">(scope_id, evidence_id) → versions (scope_id, version_id)</a><a class="edge" href="#prompts">(scope_id, prompt_id) → prompts (scope_id, prompt_id)</a><h3>被哪些表引用</h3><a class="edge" href="#runs">runs (scope_id, employee_id, employee_event) → (scope_id, employee_id, event_no)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE employee_events (
+  event_no INTEGER PRIMARY KEY AUTOINCREMENT, -- 决策记录序号
+  scope_id TEXT NOT NULL, -- 公司或项目
+  employee_id TEXT NOT NULL, -- 员工身份
+  state TEXT NOT NULL CHECK(state IN (&#x27;active&#x27;,&#x27;suspended&#x27;,&#x27;terminated&#x27;,&#x27;retired&#x27;)), -- 本空间的任用状态
+  profile_id TEXT, -- 角色、职责、模型偏好和交接要求的配置版本
+  decided_by TEXT NOT NULL, -- 作出决策的成员
+  reason TEXT NOT NULL, -- 事实与可观察理由
+  evidence_id TEXT, -- 关联复核证据
+  prompt_id TEXT, -- 触发决策的 Owner 消息，初始化可空
+  recorded_at TEXT NOT NULL, -- 变更时间
+  UNIQUE(scope_id,employee_id,event_no),
+  CHECK(state&lt;&gt;&#x27;active&#x27; OR profile_id IS NOT NULL),
+  CHECK(state&lt;&gt;&#x27;terminated&#x27; OR evidence_id IS NOT NULL),
+  FOREIGN KEY(scope_id,employee_id) REFERENCES memberships,
+  FOREIGN KEY(scope_id,profile_id) REFERENCES seals,
+  FOREIGN KEY(scope_id,decided_by) REFERENCES memberships,
+  FOREIGN KEY(scope_id,evidence_id) REFERENCES versions,
+  FOREIGN KEY(scope_id,prompt_id) REFERENCES prompts
+) STRICT</pre></details></article>
+<article id="runs"><small>执行　/　SQLite</small><h2>runs</h2><p>一次 Agent 执行或一轮复核。重试生成新的 run，锁定当时岗位和环境。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>run_id</td><td>TEXT</td><td>PK2</td><td>执行 ID</td></tr><tr><td>task_id</td><td>TEXT</td><td>必填</td><td>所属任务</td></tr><tr><td>trigger_id</td><td>TEXT</td><td>必填</td><td>可追溯的 Owner 根输入</td></tr><tr><td>trigger_intent</td><td>TEXT</td><td>必填</td><td>触发本轮的具体意图</td></tr><tr><td>employee_id</td><td>TEXT</td><td>必填</td><td>执行者</td></tr><tr><td>employee_event</td><td>INTEGER</td><td>必填</td><td>执行时的任用快照</td></tr><tr><td>parent_run</td><td>TEXT</td><td>可空</td><td>调度本次工作的父执行</td></tr><tr><td>purpose</td><td>TEXT</td><td>必填</td><td>本轮职责</td></tr><tr><td>model_ref</td><td>TEXT</td><td>必填</td><td>实际模型和配置标识</td></tr><tr><td>harness_ref</td><td>TEXT</td><td>必填</td><td>工具、提示模板和运行环境的固定清单</td></tr><tr><td>started_at</td><td>TEXT</td><td>必填</td><td>开始时间</td></tr><tr><td>ended_at</td><td>TEXT</td><td>可空</td><td>结束时间</td></tr><tr><td>state</td><td>TEXT</td><td>必填</td><td>执行状态</td></tr><tr><td>tokens</td><td>INTEGER</td><td>可空</td><td>可用时记录消耗，未知留空</td></tr><tr><td>outcome</td><td>TEXT</td><td>可空</td><td>结果或中止原因</td></tr></tbody></table><p>另有唯一约束　scope_id, employee_id, run_id　/　scope_id, task_id, run_id</p><h3>引用上游</h3><a class="edge" href="#task_prompts">(scope_id, task_id, trigger_id, trigger_intent) → task_prompts (scope_id, task_id, prompt_id, intent)</a><a class="edge" href="#employee_events">(scope_id, employee_id, employee_event) → employee_events (scope_id, employee_id, event_no)</a><a class="edge" href="#runs">(scope_id, parent_run) → runs (scope_id, run_id)</a><h3>被哪些表引用</h3><a class="edge" href="#versions">versions (scope_id, run_id) → (scope_id, run_id)</a><a class="edge" href="#runs">runs (scope_id, parent_run) → (scope_id, run_id)</a><a class="edge" href="#run_inputs">run_inputs (scope_id, run_id) → (scope_id, run_id)</a><a class="edge" href="#handoffs">handoffs (scope_id, sender_run) → (scope_id, run_id)</a><a class="edge" href="#handoffs">handoffs (scope_id, receiver_run) → (scope_id, run_id)</a><a class="edge" href="#checks">checks (scope_id, run_id) → (scope_id, run_id)</a><a class="edge" href="#reviews">reviews (scope_id, reviewer_id, run_id) → (scope_id, employee_id, run_id)</a><a class="edge" href="#deliveries">deliveries (scope_id, task_id, run_id) → (scope_id, task_id, run_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE runs (
+  scope_id TEXT NOT NULL, -- 空间
+  run_id TEXT NOT NULL, -- 执行 ID
+  task_id TEXT NOT NULL, -- 所属任务
+  trigger_id TEXT NOT NULL, -- 可追溯的 Owner 根输入
+  trigger_intent TEXT NOT NULL, -- 触发本轮的具体意图
+  employee_id TEXT NOT NULL, -- 执行者
+  employee_event INTEGER NOT NULL, -- 执行时的任用快照
+  parent_run TEXT, -- 调度本次工作的父执行
+  purpose TEXT NOT NULL CHECK(purpose IN (&#x27;plan&#x27;,&#x27;build&#x27;,&#x27;test&#x27;,&#x27;review&#x27;,&#x27;handoff&#x27;,&#x27;replay&#x27;,&#x27;answer&#x27;)), -- 本轮职责
+  model_ref TEXT NOT NULL, -- 实际模型和配置标识
+  harness_ref TEXT NOT NULL, -- 工具、提示模板和运行环境的固定清单
+  started_at TEXT NOT NULL, -- 开始时间
+  ended_at TEXT, -- 结束时间
+  state TEXT NOT NULL CHECK(state IN (&#x27;running&#x27;,&#x27;succeeded&#x27;,&#x27;failed&#x27;,&#x27;cancelled&#x27;,&#x27;interrupted&#x27;)), -- 执行状态
+  tokens INTEGER CHECK(tokens IS NULL OR tokens&gt;=0), -- 可用时记录消耗，未知留空
+  outcome TEXT, -- 结果或中止原因
+  PRIMARY KEY(scope_id,run_id),
+  UNIQUE(scope_id,task_id,run_id),
+  UNIQUE(scope_id,employee_id,run_id),
+  CHECK(parent_run IS NULL OR parent_run&lt;&gt;run_id),
+  CHECK((state=&#x27;running&#x27;)=(ended_at IS NULL)),
+  FOREIGN KEY(scope_id,task_id,trigger_id,trigger_intent) REFERENCES task_prompts,
+  FOREIGN KEY(scope_id,employee_id,employee_event) REFERENCES employee_events(scope_id,employee_id,event_no),
+  FOREIGN KEY(scope_id,parent_run) REFERENCES runs
+) STRICT</pre></details></article>
+<article id="run_inputs"><small>执行　/　SQLite</small><h2>run_inputs</h2><p>实际使用的版本清单。区分已批准的生产输入、候选和缺陷反例。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>run_id</td><td>TEXT</td><td>PK2</td><td>消费该输入的执行</td></tr><tr><td>version_id</td><td>TEXT</td><td>PK3</td><td>精确输入版本</td></tr><tr><td>usage</td><td>TEXT</td><td>PK4</td><td>使用目的</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#runs">(scope_id, run_id) → runs (scope_id, run_id)</a><a class="edge" href="#versions">(scope_id, version_id) → versions (scope_id, version_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE run_inputs (
+  scope_id TEXT NOT NULL, -- 空间
+  run_id TEXT NOT NULL, -- 消费该输入的执行
+  version_id TEXT NOT NULL, -- 精确输入版本
+  usage TEXT NOT NULL CHECK(usage IN (&#x27;baseline&#x27;,&#x27;skill&#x27;,&#x27;test&#x27;,&#x27;context&#x27;,&#x27;counterexample&#x27;,&#x27;candidate&#x27;,&#x27;bundle&#x27;)), -- 使用目的
+  PRIMARY KEY(scope_id,run_id,version_id,usage),
+  FOREIGN KEY(scope_id,run_id) REFERENCES runs,
+  FOREIGN KEY(scope_id,version_id) REFERENCES versions
+) STRICT</pre></details></article>
+<article id="handoffs"><small>执行　/　SQLite</small><h2>handoffs</h2><p>委派、复核和退回的通信依据。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>handoff_id</td><td>TEXT</td><td>PK2</td><td>交接 ID</td></tr><tr><td>sender_run</td><td>TEXT</td><td>必填</td><td>发起执行</td></tr><tr><td>receiver_run</td><td>TEXT</td><td>必填</td><td>接手执行</td></tr><tr><td>instruction_ref</td><td>TEXT</td><td>必填</td><td>交接原文或受限定位符</td></tr><tr><td>contract</td><td>TEXT</td><td>必填</td><td>预期产物、禁止修改项与验收口径</td></tr><tr><td>recorded_at</td><td>TEXT</td><td>必填</td><td>交接时间</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#runs">(scope_id, sender_run) → runs (scope_id, run_id)</a><a class="edge" href="#runs">(scope_id, receiver_run) → runs (scope_id, run_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE handoffs (
+  scope_id TEXT NOT NULL, -- 空间
+  handoff_id TEXT NOT NULL, -- 交接 ID
+  sender_run TEXT NOT NULL, -- 发起执行
+  receiver_run TEXT NOT NULL, -- 接手执行
+  instruction_ref TEXT NOT NULL, -- 交接原文或受限定位符
+  contract TEXT NOT NULL, -- 预期产物、禁止修改项与验收口径
+  recorded_at TEXT NOT NULL, -- 交接时间
+  PRIMARY KEY(scope_id,handoff_id),
+  CHECK(sender_run&lt;&gt;receiver_run),
+  FOREIGN KEY(scope_id,sender_run) REFERENCES runs,
+  FOREIGN KEY(scope_id,receiver_run) REFERENCES runs
+) STRICT</pre></details></article>
+<article id="items"><small>成果　/　SQLite</small><h2>items</h2><p>逻辑对象。美术、功能、技能、用例和岗位使用同一套版本机制。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>item_id</td><td>TEXT</td><td>PK2</td><td>对象 ID，跨版本不变</td></tr><tr><td>kind</td><td>TEXT</td><td>必填</td><td>对象类型</td></tr><tr><td>item_key</td><td>TEXT</td><td>必填</td><td>稳定的精确查询键，包含模块和适用范围</td></tr><tr><td>title</td><td>TEXT</td><td>必填</td><td>人可读标题</td></tr></tbody></table><p>另有唯一约束　scope_id, item_key</p><h3>引用上游</h3><a class="edge" href="#scopes">(scope_id) → scopes (scope_id)</a><h3>被哪些表引用</h3><a class="edge" href="#versions">versions (scope_id, item_id) → (scope_id, item_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE items (
+  scope_id TEXT NOT NULL, -- 空间
+  item_id TEXT NOT NULL, -- 对象 ID，跨版本不变
+  kind TEXT NOT NULL CHECK(kind IN (&#x27;art&#x27;,&#x27;animation&#x27;,&#x27;audio&#x27;,&#x27;feature&#x27;,&#x27;code&#x27;,&#x27;spec&#x27;,&#x27;policy&#x27;,&#x27;decision&#x27;,&#x27;skill&#x27;,&#x27;test&#x27;,&#x27;profile&#x27;,&#x27;playbook&#x27;,&#x27;report&#x27;,&#x27;reply&#x27;,&#x27;bundle&#x27;,&#x27;reference&#x27;)), -- 对象类型
+  item_key TEXT NOT NULL, -- 稳定的精确查询键，包含模块和适用范围
+  title TEXT NOT NULL, -- 人可读标题
+  PRIMARY KEY(scope_id,item_id),
+  UNIQUE(scope_id,item_key),
+  FOREIGN KEY(scope_id) REFERENCES scopes
+) STRICT</pre></details></article>
+<article id="versions"><small>成果　/　SQLite</small><h2>versions</h2><p>不可变修订。一个文件或一份完整清单加内容摘要。允许只有来源、暂未取回原件的历史记录。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>version_id</td><td>TEXT</td><td>PK2</td><td>稳定版本 ID</td></tr><tr><td>item_id</td><td>TEXT</td><td>必填</td><td>所属逻辑对象</td></tr><tr><td>label</td><td>TEXT</td><td>必填</td><td>展示版本号，仅在对象内唯一</td></tr><tr><td>origin</td><td>TEXT</td><td>必填</td><td>生成、历史导入、初始化、采用或上提</td></tr><tr><td>run_id</td><td>TEXT</td><td>可空</td><td>生成该版本的执行记录，未知不编造</td></tr><tr><td>source_ref</td><td>TEXT</td><td>必填</td><td>来源消息、提交、运行或受限交换凭据</td></tr><tr><td>uri</td><td>TEXT</td><td>可空</td><td>固定到提交或内容地址的文件或清单</td></tr><tr><td>sha256</td><td>TEXT</td><td>可空</td><td>对实际文件或清单计算的内容摘要</td></tr><tr><td>facets</td><td>TEXT</td><td>必填 / 默认 &#x27;{}&#x27;</td><td>本版本的品种、年龄、动作或适用条件等</td></tr><tr><td>summary</td><td>TEXT</td><td>必填</td><td>改动和理由</td></tr><tr><td>recorded_at</td><td>TEXT</td><td>必填</td><td>登记时间</td></tr></tbody></table><p>另有唯一约束　scope_id, item_id, version_id　/　scope_id, item_id, label</p><h3>引用上游</h3><a class="edge" href="#items">(scope_id, item_id) → items (scope_id, item_id)</a><a class="edge" href="#runs">(scope_id, run_id) → runs (scope_id, run_id)</a><h3>被哪些表引用</h3><a class="edge" href="#version_links">version_links (scope_id, child_id) → (scope_id, version_id)</a><a class="edge" href="#version_links">version_links (scope_id, parent_id) → (scope_id, version_id)</a><a class="edge" href="#seals">seals (scope_id, version_id) → (scope_id, version_id)</a><a class="edge" href="#employee_events">employee_events (scope_id, evidence_id) → (scope_id, version_id)</a><a class="edge" href="#run_inputs">run_inputs (scope_id, version_id) → (scope_id, version_id)</a><a class="edge" href="#checks">checks (scope_id, subject_id) → (scope_id, version_id)</a><a class="edge" href="#checks">checks (scope_id, test_id) → (scope_id, version_id)</a><a class="edge" href="#reviews">reviews (scope_id, version_id) → (scope_id, version_id)</a><a class="edge" href="#incidents">incidents (scope_id, version_id) → (scope_id, version_id)</a><a class="edge" href="#incident_actions">incident_actions (scope_id, version_id) → (scope_id, version_id)</a><a class="edge" href="#transfers">transfers (dst_scope, dst_version) → (scope_id, version_id)</a><a class="edge" href="#publications">publications (scope_id, item_id, version_id) → (scope_id, item_id, version_id)</a><a class="edge" href="#deliveries">deliveries (scope_id, reply_id) → (scope_id, version_id)</a><a class="edge" href="#delivery_items">delivery_items (scope_id, version_id) → (scope_id, version_id)</a><a class="edge" href="#prompt_refs">prompt_refs (scope_id, version_id) → (scope_id, version_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE versions (
+  scope_id TEXT NOT NULL, -- 空间
+  version_id TEXT NOT NULL, -- 稳定版本 ID
+  item_id TEXT NOT NULL, -- 所属逻辑对象
+  label TEXT NOT NULL, -- 展示版本号，仅在对象内唯一
+  origin TEXT NOT NULL CHECK(origin IN (&#x27;run&#x27;,&#x27;historical&#x27;,&#x27;seed&#x27;,&#x27;adopt&#x27;,&#x27;promote&#x27;)), -- 生成、历史导入、初始化、采用或上提
+  run_id TEXT, -- 生成该版本的执行记录，未知不编造
+  source_ref TEXT NOT NULL, -- 来源消息、提交、运行或受限交换凭据
+  uri TEXT, -- 固定到提交或内容地址的文件或清单
+  sha256 TEXT CHECK(sha256 IS NULL OR length(sha256)=64), -- 对实际文件或清单计算的内容摘要
+  facets TEXT NOT NULL DEFAULT &#x27;{}&#x27; CHECK(json_valid(facets) AND json_type(facets)=&#x27;object&#x27;), -- 本版本的品种、年龄、动作或适用条件等
+  summary TEXT NOT NULL, -- 改动和理由
+  recorded_at TEXT NOT NULL, -- 登记时间
+  PRIMARY KEY(scope_id,version_id),
+  UNIQUE(scope_id,item_id,label),
+  UNIQUE(scope_id,item_id,version_id),
+  CHECK((origin=&#x27;run&#x27;)=(run_id IS NOT NULL)),
+  CHECK((uri IS NULL)=(sha256 IS NULL)),
+  CHECK(origin=&#x27;historical&#x27; OR uri IS NOT NULL),
+  FOREIGN KEY(scope_id,item_id) REFERENCES items,
+  FOREIGN KEY(scope_id,run_id) REFERENCES runs
+) STRICT</pre></details></article>
+<article id="version_links"><small>成果　/　SQLite</small><h2>version_links</h2><p>从新版本指向来源或锁定的依赖。支持多父版本、局部修订和发布组合。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>child_id</td><td>TEXT</td><td>PK2</td><td>新版本或发布组合</td></tr><tr><td>parent_id</td><td>TEXT</td><td>PK3</td><td>来源或依赖版本</td></tr><tr><td>relation</td><td>TEXT</td><td>PK4</td><td>父版本在当前变更中的用途</td></tr><tr><td>detail</td><td>TEXT</td><td>必填</td><td>依赖范围或变更原因</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#versions">(scope_id, child_id) → versions (scope_id, version_id)</a><a class="edge" href="#versions">(scope_id, parent_id) → versions (scope_id, version_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE version_links (
+  scope_id TEXT NOT NULL, -- 空间
+  child_id TEXT NOT NULL, -- 新版本或发布组合
+  parent_id TEXT NOT NULL, -- 来源或依赖版本
+  relation TEXT NOT NULL CHECK(relation IN (&#x27;derived_from&#x27;,&#x27;fixes&#x27;,&#x27;implements&#x27;,&#x27;learned_from&#x27;,&#x27;baseline&#x27;,&#x27;component&#x27;,&#x27;skill&#x27;,&#x27;required_test&#x27;,&#x27;protects&#x27;,&#x27;evidence&#x27;)), -- 父版本在当前变更中的用途
+  detail TEXT NOT NULL, -- 依赖范围或变更原因
+  PRIMARY KEY(scope_id,child_id,parent_id,relation),
+  CHECK(child_id&lt;&gt;parent_id),
+  FOREIGN KEY(scope_id,child_id) REFERENCES versions,
+  FOREIGN KEY(scope_id,parent_id) REFERENCES versions
+) STRICT</pre></details></article>
+<article id="seals"><small>成果　/　SQLite</small><h2>seals</h2><p>封存版本及依赖集合，避免评审后偷换内容或删掉测试。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>version_id</td><td>TEXT</td><td>PK2</td><td>已冻结版本</td></tr><tr><td>manifest_sha256</td><td>TEXT</td><td>必填</td><td>规范化版本及依赖清单的摘要</td></tr><tr><td>sealed_at</td><td>TEXT</td><td>必填</td><td>封存时间</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#versions">(scope_id, version_id) → versions (scope_id, version_id)</a><h3>被哪些表引用</h3><a class="edge" href="#employee_events">employee_events (scope_id, profile_id) → (scope_id, version_id)</a><a class="edge" href="#checks">checks (scope_id, report_id) → (scope_id, version_id)</a><a class="edge" href="#transfers">transfers (src_scope, src_version) → (scope_id, version_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE seals (
+  scope_id TEXT NOT NULL, -- 空间
+  version_id TEXT NOT NULL, -- 已冻结版本
+  manifest_sha256 TEXT NOT NULL CHECK(length(manifest_sha256)=64), -- 规范化版本及依赖清单的摘要
+  sealed_at TEXT NOT NULL, -- 封存时间
+  PRIMARY KEY(scope_id,version_id),
+  FOREIGN KEY(scope_id,version_id) REFERENCES versions
+) STRICT</pre></details></article>
+<article id="checks"><small>验收　/　SQLite</small><h2>checks</h2><p>对特定版本运行特定用例。旧消息中的通过声明只记 reported。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>check_no</td><td>INTEGER</td><td>PK1</td><td>结果序号</td></tr><tr><td>scope_id</td><td>TEXT</td><td>必填</td><td>空间</td></tr><tr><td>subject_id</td><td>TEXT</td><td>必填</td><td>实测对象或组合</td></tr><tr><td>test_id</td><td>TEXT</td><td>必填</td><td>用例版本</td></tr><tr><td>run_id</td><td>TEXT</td><td>可空</td><td>实际测试执行</td></tr><tr><td>result</td><td>TEXT</td><td>必填</td><td>通过、失败、无法判断或仅有历史声明</td></tr><tr><td>report_id</td><td>TEXT</td><td>可空</td><td>已封存的检测报告</td></tr><tr><td>coverage</td><td>TEXT</td><td>必填</td><td>范围、计数、样本、阈值和工具版本摘要</td></tr><tr><td>checked_at</td><td>TEXT</td><td>必填</td><td>记录时间</td></tr></tbody></table><p>另有唯一约束　scope_id, check_no</p><h3>引用上游</h3><a class="edge" href="#versions">(scope_id, subject_id) → versions (scope_id, version_id)</a><a class="edge" href="#versions">(scope_id, test_id) → versions (scope_id, version_id)</a><a class="edge" href="#runs">(scope_id, run_id) → runs (scope_id, run_id)</a><a class="edge" href="#seals">(scope_id, report_id) → seals (scope_id, version_id)</a><h3>被哪些表引用</h3><a class="edge" href="#incidents">incidents (scope_id, found_by_check) → (scope_id, check_no)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE checks (
+  check_no INTEGER PRIMARY KEY AUTOINCREMENT, -- 结果序号
+  scope_id TEXT NOT NULL, -- 空间
+  subject_id TEXT NOT NULL, -- 实测对象或组合
+  test_id TEXT NOT NULL, -- 用例版本
+  run_id TEXT, -- 实际测试执行
+  result TEXT NOT NULL CHECK(result IN (&#x27;pass&#x27;,&#x27;fail&#x27;,&#x27;blocked&#x27;,&#x27;reported&#x27;)), -- 通过、失败、无法判断或仅有历史声明
+  report_id TEXT, -- 已封存的检测报告
+  coverage TEXT NOT NULL, -- 范围、计数、样本、阈值和工具版本摘要
+  checked_at TEXT NOT NULL, -- 记录时间
+  UNIQUE(scope_id,check_no),
+  CHECK(result=&#x27;reported&#x27; OR (run_id IS NOT NULL AND report_id IS NOT NULL)),
+  FOREIGN KEY(scope_id,subject_id) REFERENCES versions,
+  FOREIGN KEY(scope_id,test_id) REFERENCES versions,
+  FOREIGN KEY(scope_id,run_id) REFERENCES runs,
+  FOREIGN KEY(scope_id,report_id) REFERENCES seals
+) STRICT</pre></details></article>
+<article id="reviews"><small>验收　/　SQLite</small><h2>reviews</h2><p>针对一个精确版本的独立裁决。撤回和纠正追加记录。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>review_no</td><td>INTEGER</td><td>PK1</td><td>记录顺序</td></tr><tr><td>scope_id</td><td>TEXT</td><td>必填</td><td>空间</td></tr><tr><td>version_id</td><td>TEXT</td><td>必填</td><td>被审核的精确范围</td></tr><tr><td>lane</td><td>TEXT</td><td>必填</td><td>两条独立审核线</td></tr><tr><td>verdict</td><td>TEXT</td><td>必填</td><td>判定</td></tr><tr><td>reviewer_id</td><td>TEXT</td><td>必填</td><td>评审主体</td></tr><tr><td>prompt_id</td><td>TEXT</td><td>可空</td><td>Owner 评语的原始消息</td></tr><tr><td>run_id</td><td>TEXT</td><td>可空</td><td>Leader 实际审核轮次</td></tr><tr><td>allows_transfer</td><td>INTEGER</td><td>必填 / 默认 0</td><td>明示允许将该内容交换到另一空间</td></tr><tr><td>reason</td><td>TEXT</td><td>必填</td><td>依据、限制及进一步要求</td></tr><tr><td>recorded_at</td><td>TEXT</td><td>必填</td><td>记录时间</td></tr></tbody></table><p>另有唯一约束　scope_id, review_no</p><h3>引用上游</h3><a class="edge" href="#versions">(scope_id, version_id) → versions (scope_id, version_id)</a><a class="edge" href="#memberships">(scope_id, reviewer_id) → memberships (scope_id, actor_id)</a><a class="edge" href="#prompts">(scope_id, prompt_id) → prompts (scope_id, prompt_id)</a><a class="edge" href="#runs">(scope_id, reviewer_id, run_id) → runs (scope_id, employee_id, run_id)</a><h3>被哪些表引用</h3><a class="edge" href="#incidents">incidents (scope_id, escaped_review) → (scope_id, review_no)</a><a class="edge" href="#transfers">transfers (src_scope, source_review) → (scope_id, review_no)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE reviews (
+  review_no INTEGER PRIMARY KEY AUTOINCREMENT, -- 记录顺序
+  scope_id TEXT NOT NULL, -- 空间
+  version_id TEXT NOT NULL, -- 被审核的精确范围
+  lane TEXT NOT NULL CHECK(lane IN (&#x27;owner&#x27;,&#x27;leader&#x27;)), -- 两条独立审核线
+  verdict TEXT NOT NULL CHECK(verdict IN (&#x27;approve&#x27;,&#x27;revise&#x27;,&#x27;reject&#x27;,&#x27;withdraw&#x27;)), -- 判定
+  reviewer_id TEXT NOT NULL, -- 评审主体
+  prompt_id TEXT, -- Owner 评语的原始消息
+  run_id TEXT, -- Leader 实际审核轮次
+  allows_transfer INTEGER NOT NULL DEFAULT 0 CHECK(allows_transfer IN (0,1)), -- 明示允许将该内容交换到另一空间
+  reason TEXT NOT NULL, -- 依据、限制及进一步要求
+  recorded_at TEXT NOT NULL, -- 记录时间
+  UNIQUE(scope_id,review_no),
+  CHECK((lane=&#x27;owner&#x27; AND prompt_id IS NOT NULL AND run_id IS NULL)
+     OR (lane=&#x27;leader&#x27; AND run_id IS NOT NULL AND prompt_id IS NULL)),
+  CHECK(allows_transfer=0 OR (lane=&#x27;owner&#x27; AND verdict=&#x27;approve&#x27;)),
+  FOREIGN KEY(scope_id,version_id) REFERENCES versions,
+  FOREIGN KEY(scope_id,reviewer_id) REFERENCES memberships,
+  FOREIGN KEY(scope_id,prompt_id) REFERENCES prompts,
+  FOREIGN KEY(scope_id,reviewer_id,run_id) REFERENCES runs(scope_id,employee_id,run_id)
+) STRICT</pre></details></article>
+<article id="incidents"><small>验收　/　SQLite</small><h2>incidents</h2><p>一次失败、漏检或返工。保留证据并区分执行与审核责任。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>incident_id</td><td>TEXT</td><td>PK2</td><td>缺陷 ID</td></tr><tr><td>version_id</td><td>TEXT</td><td>必填</td><td>出问题的版本</td></tr><tr><td>found_by_prompt</td><td>TEXT</td><td>可空</td><td>用户反馈</td></tr><tr><td>found_by_check</td><td>INTEGER</td><td>可空</td><td>机器或人工检查</td></tr><tr><td>escaped_review</td><td>INTEGER</td><td>可空</td><td>哪次审核没识别到，未知留空</td></tr><tr><td>evidence_ref</td><td>TEXT</td><td>必填</td><td>原始截图、时间点、报告或会话消息定位</td></tr><tr><td>symptom</td><td>TEXT</td><td>必填</td><td>可复查现象</td></tr><tr><td>diagnosis</td><td>TEXT</td><td>可空</td><td>原因分析，推测应注明</td></tr><tr><td>recorded_at</td><td>TEXT</td><td>必填</td><td>发现时间</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#versions">(scope_id, version_id) → versions (scope_id, version_id)</a><a class="edge" href="#prompts">(scope_id, found_by_prompt) → prompts (scope_id, prompt_id)</a><a class="edge" href="#checks">(scope_id, found_by_check) → checks (scope_id, check_no)</a><a class="edge" href="#reviews">(scope_id, escaped_review) → reviews (scope_id, review_no)</a><h3>被哪些表引用</h3><a class="edge" href="#incident_actions">incident_actions (scope_id, incident_id) → (scope_id, incident_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE incidents (
+  scope_id TEXT NOT NULL, -- 空间
+  incident_id TEXT NOT NULL, -- 缺陷 ID
+  version_id TEXT NOT NULL, -- 出问题的版本
+  found_by_prompt TEXT, -- 用户反馈
+  found_by_check INTEGER, -- 机器或人工检查
+  escaped_review INTEGER, -- 哪次审核没识别到，未知留空
+  evidence_ref TEXT NOT NULL, -- 原始截图、时间点、报告或会话消息定位
+  symptom TEXT NOT NULL, -- 可复查现象
+  diagnosis TEXT, -- 原因分析，推测应注明
+  recorded_at TEXT NOT NULL, -- 发现时间
+  PRIMARY KEY(scope_id,incident_id),
+  CHECK(found_by_prompt IS NOT NULL OR found_by_check IS NOT NULL),
+  FOREIGN KEY(scope_id,version_id) REFERENCES versions,
+  FOREIGN KEY(scope_id,found_by_prompt) REFERENCES prompts,
+  FOREIGN KEY(scope_id,found_by_check) REFERENCES checks(scope_id,check_no),
+  FOREIGN KEY(scope_id,escaped_review) REFERENCES reviews(scope_id,review_no)
+) STRICT</pre></details></article>
+<article id="incident_actions"><small>验收　/　SQLite</small><h2>incident_actions</h2><p>每个问题对应的修订、反例、回归用例、员工复训或经审核的豁免依据。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>incident_id</td><td>TEXT</td><td>PK2</td><td>原问题</td></tr><tr><td>action</td><td>TEXT</td><td>PK3</td><td>处置类型</td></tr><tr><td>version_id</td><td>TEXT</td><td>PK4</td><td>具体产物或决策版本</td></tr><tr><td>rationale</td><td>TEXT</td><td>必填</td><td>为什么采取该行动</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#incidents">(scope_id, incident_id) → incidents (scope_id, incident_id)</a><a class="edge" href="#versions">(scope_id, version_id) → versions (scope_id, version_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE incident_actions (
+  scope_id TEXT NOT NULL, -- 空间
+  incident_id TEXT NOT NULL, -- 原问题
+  action TEXT NOT NULL CHECK(action IN (&#x27;fix&#x27;,&#x27;test&#x27;,&#x27;skill&#x27;,&#x27;counterexample&#x27;,&#x27;profile&#x27;,&#x27;waiver&#x27;,&#x27;verified&#x27;)), -- 处置类型
+  version_id TEXT NOT NULL, -- 具体产物或决策版本
+  rationale TEXT NOT NULL, -- 为什么采取该行动
+  PRIMARY KEY(scope_id,incident_id,action,version_id),
+  FOREIGN KEY(scope_id,incident_id) REFERENCES incidents,
+  FOREIGN KEY(scope_id,version_id) REFERENCES versions
+) STRICT</pre></details></article>
+<article id="transfers"><small>发布　/　SQLite</small><h2>transfers</h2><p>唯一允许跨空间的受限记录。公司下发固定副本，项目上提脱敏新版本。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>src_scope</td><td>TEXT</td><td>必填</td><td>来源空间</td></tr><tr><td>src_version</td><td>TEXT</td><td>必填</td><td>来源版本</td></tr><tr><td>dst_scope</td><td>TEXT</td><td>PK1</td><td>目标空间</td></tr><tr><td>dst_version</td><td>TEXT</td><td>PK2</td><td>目标独立版本</td></tr><tr><td>mode</td><td>TEXT</td><td>必填</td><td>向项目采用或向公司提炼</td></tr><tr><td>source_review</td><td>INTEGER</td><td>必填</td><td>源 Owner 对本次共享范围的明确授权</td></tr><tr><td>justification</td><td>TEXT</td><td>必填</td><td>采用理由或脱敏检查记录</td></tr><tr><td>transferred_at</td><td>TEXT</td><td>必填</td><td>交换时间</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#seals">(src_scope, src_version) → seals (scope_id, version_id)</a><a class="edge" href="#versions">(dst_scope, dst_version) → versions (scope_id, version_id)</a><a class="edge" href="#reviews">(src_scope, source_review) → reviews (scope_id, review_no)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE transfers (
+  src_scope TEXT NOT NULL, -- 来源空间
+  src_version TEXT NOT NULL, -- 来源版本
+  dst_scope TEXT NOT NULL, -- 目标空间
+  dst_version TEXT NOT NULL, -- 目标独立版本
+  mode TEXT NOT NULL CHECK(mode IN (&#x27;adopt&#x27;,&#x27;promote&#x27;)), -- 向项目采用或向公司提炼
+  source_review INTEGER NOT NULL, -- 源 Owner 对本次共享范围的明确授权
+  justification TEXT NOT NULL, -- 采用理由或脱敏检查记录
+  transferred_at TEXT NOT NULL, -- 交换时间
+  PRIMARY KEY(dst_scope,dst_version),
+  CHECK((mode=&#x27;adopt&#x27; AND src_scope=&#x27;org&#x27; AND dst_scope&lt;&gt;&#x27;org&#x27;)
+     OR (mode=&#x27;promote&#x27; AND dst_scope=&#x27;org&#x27; AND src_scope&lt;&gt;&#x27;org&#x27;)),
+  FOREIGN KEY(src_scope,src_version) REFERENCES seals,
+  FOREIGN KEY(dst_scope,dst_version) REFERENCES versions,
+  FOREIGN KEY(src_scope,source_review) REFERENCES reviews(scope_id,review_no)
+) STRICT</pre></details></article>
+<article id="publications"><small>发布　/　SQLite</small><h2>publications</h2><p>每个组合的生产指针事件。允许明确回滚和停用，禁止自动兜底。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>pub_no</td><td>INTEGER</td><td>PK1</td><td>生产指针事件序号</td></tr><tr><td>scope_id</td><td>TEXT</td><td>必填</td><td>空间</td></tr><tr><td>item_id</td><td>TEXT</td><td>必填</td><td>精确发布组合键</td></tr><tr><td>version_id</td><td>TEXT</td><td>必填</td><td>组合版本</td></tr><tr><td>action</td><td>TEXT</td><td>必填</td><td>发布、显式回退或停用</td></tr><tr><td>prompt_id</td><td>TEXT</td><td>必填</td><td>决策来源</td></tr><tr><td>reason</td><td>TEXT</td><td>必填</td><td>生效或撤销理由</td></tr><tr><td>recorded_at</td><td>TEXT</td><td>必填</td><td>生效时间</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#versions">(scope_id, item_id, version_id) → versions (scope_id, item_id, version_id)</a><a class="edge" href="#prompts">(scope_id, prompt_id) → prompts (scope_id, prompt_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE publications (
+  pub_no INTEGER PRIMARY KEY AUTOINCREMENT, -- 生产指针事件序号
+  scope_id TEXT NOT NULL, -- 空间
+  item_id TEXT NOT NULL, -- 精确发布组合键
+  version_id TEXT NOT NULL, -- 组合版本
+  action TEXT NOT NULL CHECK(action IN (&#x27;publish&#x27;,&#x27;rollback&#x27;,&#x27;disable&#x27;)), -- 发布、显式回退或停用
+  prompt_id TEXT NOT NULL, -- 决策来源
+  reason TEXT NOT NULL, -- 生效或撤销理由
+  recorded_at TEXT NOT NULL, -- 生效时间
+  FOREIGN KEY(scope_id,item_id,version_id) REFERENCES versions(scope_id,item_id,version_id),
+  FOREIGN KEY(scope_id,prompt_id) REFERENCES prompts
+) STRICT</pre></details></article>
+<article id="deliveries"><small>发布　/　SQLite</small><h2>deliveries</h2><p>实际发给 Owner 的版本。展示候选不改变生产基准。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>delivery_id</td><td>TEXT</td><td>PK2</td><td>交付批次 ID</td></tr><tr><td>task_id</td><td>TEXT</td><td>必填</td><td>交付任务</td></tr><tr><td>run_id</td><td>TEXT</td><td>必填</td><td>发出或整理交付的执行</td></tr><tr><td>reply_id</td><td>TEXT</td><td>必填</td><td>最终答复的固定版本</td></tr><tr><td>purpose</td><td>TEXT</td><td>必填</td><td>待审、正式交付或咨询</td></tr><tr><td>delivered_at</td><td>TEXT</td><td>必填</td><td>实际交付时间</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#runs">(scope_id, task_id, run_id) → runs (scope_id, task_id, run_id)</a><a class="edge" href="#versions">(scope_id, reply_id) → versions (scope_id, version_id)</a><h3>被哪些表引用</h3><a class="edge" href="#delivery_items">delivery_items (scope_id, delivery_id) → (scope_id, delivery_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE deliveries (
+  scope_id TEXT NOT NULL, -- 空间
+  delivery_id TEXT NOT NULL, -- 交付批次 ID
+  task_id TEXT NOT NULL, -- 交付任务
+  run_id TEXT NOT NULL, -- 发出或整理交付的执行
+  reply_id TEXT NOT NULL, -- 最终答复的固定版本
+  purpose TEXT NOT NULL CHECK(purpose IN (&#x27;preview&#x27;,&#x27;final&#x27;,&#x27;answer&#x27;)), -- 待审、正式交付或咨询
+  delivered_at TEXT NOT NULL, -- 实际交付时间
+  PRIMARY KEY(scope_id,delivery_id),
+  FOREIGN KEY(scope_id,task_id,run_id) REFERENCES runs(scope_id,task_id,run_id),
+  FOREIGN KEY(scope_id,reply_id) REFERENCES versions
+) STRICT</pre></details></article>
+<article id="delivery_items"><small>发布　/　SQLite</small><h2>delivery_items</h2><p>交付内容逐项列出，可重建当时的文件、演示及报告集合。</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>TEXT</td><td>PK1</td><td>空间</td></tr><tr><td>delivery_id</td><td>TEXT</td><td>PK2</td><td>交付批次</td></tr><tr><td>version_id</td><td>TEXT</td><td>PK3</td><td>实际收到的版本</td></tr><tr><td>purpose</td><td>TEXT</td><td>必填</td><td>在交付中的用途</td></tr></tbody></table><h3>引用上游</h3><a class="edge" href="#deliveries">(scope_id, delivery_id) → deliveries (scope_id, delivery_id)</a><a class="edge" href="#versions">(scope_id, version_id) → versions (scope_id, version_id)</a><details><summary>展开建表语句与枚举</summary><pre>CREATE TABLE delivery_items (
+  scope_id TEXT NOT NULL, -- 空间
+  delivery_id TEXT NOT NULL, -- 交付批次
+  version_id TEXT NOT NULL, -- 实际收到的版本
+  purpose TEXT NOT NULL, -- 在交付中的用途
+  PRIMARY KEY(scope_id,delivery_id,version_id),
+  FOREIGN KEY(scope_id,delivery_id) REFERENCES deliveries,
+  FOREIGN KEY(scope_id,version_id) REFERENCES versions
+) STRICT</pre></details></article>
+<article id="lance_catalog"><small>Lance　/　Lance</small><h2>lance_catalog</h2><p>每个成果版本一行。可搜索历史，实际加载前回查生产指针。</p><p>来源　items, versions, seals, runs, reviews, current_checks, production_catalog, version_links</p><p>可见范围　已授权项目成员，排除受限原文及员工机密</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>utf8</td><td>键</td><td>空间，与授权过滤条件严格匹配</td></tr><tr><td>source_watermark</td><td>int64</td><td>必填</td><td>构建所用的事件序号上界</td></tr><tr><td>generation</td><td>utf8</td><td>必填</td><td>同批快照标识</td></tr><tr><td>acl</td><td>utf8</td><td>必填</td><td>索引访问级别</td></tr><tr><td>version_id</td><td>utf8</td><td>键</td><td>版本主键</td></tr><tr><td>item_id</td><td>utf8</td><td>必填</td><td>逻辑对象</td></tr><tr><td>item_key</td><td>utf8</td><td>必填</td><td>精确匹配键</td></tr><tr><td>kind</td><td>utf8</td><td>必填</td><td>成果类型</td></tr><tr><td>label</td><td>utf8</td><td>必填</td><td>本对象显示版本</td></tr><tr><td>summary</td><td>utf8</td><td>必填</td><td>对项目成员可见的描述</td></tr><tr><td>facets_json</td><td>utf8</td><td>必填</td><td>使用范围与标签</td></tr><tr><td>uri</td><td>utf8</td><td>可空</td><td>受控文件定位符</td></tr><tr><td>sha256</td><td>utf8</td><td>可空</td><td>内容摘要</td></tr><tr><td>run_id</td><td>utf8</td><td>可空</td><td>生产执行</td></tr><tr><td>session_id</td><td>utf8</td><td>可空</td><td>主触发会话</td></tr><tr><td>session_label</td><td>utf8</td><td>可空</td><td>授权可见的会话名</td></tr><tr><td>leader_status</td><td>utf8</td><td>必填</td><td>Leader 审核</td></tr><tr><td>owner_status</td><td>utf8</td><td>必填</td><td>Owner 审核</td></tr><tr><td>tech_status</td><td>utf8</td><td>必填</td><td>通过、失败、阻塞、缺证或不适用</td></tr><tr><td>live</td><td>bool</td><td>必填</td><td>是否是当前有效组合</td></tr><tr><td>skill_refs</td><td>list&lt;utf8&gt;</td><td>必填</td><td>锁定的 Skill 版本与固定路径组成的 JSON 字符串列表</td></tr><tr><td>test_ids</td><td>list&lt;utf8&gt;</td><td>必填</td><td>适用用例版本</td></tr><tr><td>component_ids</td><td>list&lt;utf8&gt;</td><td>必填</td><td>组合成员版本</td></tr></tbody></table></article>
+<article id="lance_lineage"><small>Lance　/　Lance</small><h2>lance_lineage</h2><p>可导航的血缘边。正反向追查，由经过外键约束的业务记录推导。</p><p>来源　task_prompts, prompt_links, prompt_refs, runs, run_inputs, versions, version_links, checks, reviews, incidents, incident_actions, handoffs, deliveries, delivery_items</p><p>可见范围　项目内授权可见的端点交集，不投影跨项目交换边</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>utf8</td><td>键</td><td>空间，与授权过滤条件严格匹配</td></tr><tr><td>source_watermark</td><td>int64</td><td>必填</td><td>构建所用的事件序号上界</td></tr><tr><td>generation</td><td>utf8</td><td>必填</td><td>同批快照标识</td></tr><tr><td>acl</td><td>utf8</td><td>必填</td><td>索引访问级别</td></tr><tr><td>edge_id</td><td>utf8</td><td>键</td><td>来源表、复合键和边类型稳定编码</td></tr><tr><td>from_kind</td><td>utf8</td><td>必填</td><td>起点类型</td></tr><tr><td>from_id</td><td>utf8</td><td>必填</td><td>起点 ID</td></tr><tr><td>relation</td><td>utf8</td><td>必填</td><td>有向边语义</td></tr><tr><td>to_kind</td><td>utf8</td><td>必填</td><td>终点类型</td></tr><tr><td>to_id</td><td>utf8</td><td>必填</td><td>终点 ID</td></tr><tr><td>source_key</td><td>utf8</td><td>必填</td><td>权威记录的复合键</td></tr><tr><td>basis</td><td>utf8</td><td>必填</td><td>明确、推断、历史自报或复核</td></tr><tr><td>reason</td><td>utf8</td><td>可空</td><td>可分享的变更原因</td></tr></tbody></table></article>
+<article id="lance_employee"><small>Lance　/　Lance</small><h2>lance_employee</h2><p>每次任用或配置变化一行。最新状态与历次表现分开保留。</p><p>来源　actors, employee_events, runs, handoffs, reviews, incidents, checks</p><p>可见范围　本空间 Owner 与负责该岗位的 Leader，仅允许匿名汇总上提</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>utf8</td><td>键</td><td>空间，与授权过滤条件严格匹配</td></tr><tr><td>source_watermark</td><td>int64</td><td>必填</td><td>构建所用的事件序号上界</td></tr><tr><td>generation</td><td>utf8</td><td>必填</td><td>同批快照标识</td></tr><tr><td>acl</td><td>utf8</td><td>必填</td><td>索引访问级别</td></tr><tr><td>event_no</td><td>int64</td><td>键</td><td>任用事件序号</td></tr><tr><td>employee_id</td><td>utf8</td><td>必填</td><td>稳定员工 ID</td></tr><tr><td>profile_id</td><td>utf8</td><td>可空</td><td>岗位版本</td></tr><tr><td>state</td><td>utf8</td><td>必填</td><td>任用状态</td></tr><tr><td>is_current</td><td>bool</td><td>必填</td><td>空间内最新事件</td></tr><tr><td>reason</td><td>utf8</td><td>必填</td><td>任用依据摘要</td></tr><tr><td>run_count</td><td>int64</td><td>必填</td><td>该配置快照的执行样本数</td></tr><tr><td>proven_skills</td><td>list&lt;utf8&gt;</td><td>必填</td><td>有验收记录的技能版本</td></tr><tr><td>incident_ids</td><td>list&lt;utf8&gt;</td><td>必填</td><td>带依据的关联问题，执行与漏审分列查看</td></tr><tr><td>case_ref</td><td>utf8</td><td>可空</td><td>受限档案入口</td></tr></tbody></table></article>
+<article id="lance_prompt_effects"><small>Lance　/　Lance</small><h2>lance_prompt_effects</h2><p>每个项目输入一行。无后续结果的咨询也保留，所有列表允许为空。</p><p>来源　sessions, prompts, task_prompts, runs, prompt_refs, reviews, versions, deliveries, delivery_items</p><p>可见范围　Owner 私有复盘空间，按 Owner 单独分区</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>utf8</td><td>键</td><td>空间，与授权过滤条件严格匹配</td></tr><tr><td>source_watermark</td><td>int64</td><td>必填</td><td>构建所用的事件序号上界</td></tr><tr><td>generation</td><td>utf8</td><td>必填</td><td>同批快照标识</td></tr><tr><td>acl</td><td>utf8</td><td>必填</td><td>索引访问级别</td></tr><tr><td>prompt_id</td><td>utf8</td><td>键</td><td>消息 ID</td></tr><tr><td>owner_id</td><td>utf8</td><td>必填</td><td>提交人</td></tr><tr><td>session_id</td><td>utf8</td><td>必填</td><td>会话 ID</td></tr><tr><td>session_label</td><td>utf8</td><td>必填</td><td>原会话名</td></tr><tr><td>seq</td><td>int64</td><td>必填</td><td>会话内顺序</td></tr><tr><td>sent_at</td><td>timestamp[us,UTC]</td><td>可空</td><td>原始时间</td></tr><tr><td>anchor</td><td>utf8</td><td>必填</td><td>私有 prompts.md 中的稳定锚点</td></tr><tr><td>intents</td><td>list&lt;utf8&gt;</td><td>必填</td><td>意图集合</td></tr><tr><td>task_ids</td><td>list&lt;utf8&gt;</td><td>必填</td><td>任务集合</td></tr><tr><td>milestone_ids</td><td>list&lt;utf8&gt;</td><td>必填</td><td>里程碑集合</td></tr><tr><td>run_ids</td><td>list&lt;utf8&gt;</td><td>必填</td><td>直接触发的执行</td></tr><tr><td>output_ids</td><td>list&lt;utf8&gt;</td><td>必填</td><td>直接产生的成果版本</td></tr><tr><td>review_ids</td><td>list&lt;int64&gt;</td><td>必填</td><td>引起的裁决</td></tr><tr><td>delivery_ids</td><td>list&lt;utf8&gt;</td><td>必填</td><td>触发的实际交付批次</td></tr></tbody></table></article>
+<article id="lance_lessons"><small>Lance　/　Lance</small><h2>lance_lessons</h2><p>每个经验片段一行，包括适用场景、正反例与可复用测试。</p><p>来源　incidents, incident_actions, versions, checks, reviews</p><p>可见范围　新员工仅可见授权范围内已脱敏的案例</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>utf8</td><td>键</td><td>空间，与授权过滤条件严格匹配</td></tr><tr><td>source_watermark</td><td>int64</td><td>必填</td><td>构建所用的事件序号上界</td></tr><tr><td>generation</td><td>utf8</td><td>必填</td><td>同批快照标识</td></tr><tr><td>acl</td><td>utf8</td><td>必填</td><td>索引访问级别</td></tr><tr><td>lesson_id</td><td>utf8</td><td>键</td><td>片段标识</td></tr><tr><td>incident_id</td><td>utf8</td><td>可空</td><td>本空间缺陷来源</td></tr><tr><td>module</td><td>utf8</td><td>必填</td><td>模块</td></tr><tr><td>symptom</td><td>utf8</td><td>必填</td><td>可观察症状</td></tr><tr><td>remedy</td><td>utf8</td><td>必填</td><td>复现与修复方法</td></tr><tr><td>skill_ids</td><td>list&lt;utf8&gt;</td><td>必填</td><td>适用 Skill 版本</td></tr><tr><td>test_ids</td><td>list&lt;utf8&gt;</td><td>必填</td><td>回归测试版本</td></tr><tr><td>counterexamples</td><td>list&lt;utf8&gt;</td><td>必填</td><td>失败样本版本</td></tr><tr><td>evidence_id</td><td>utf8</td><td>可空</td><td>可复核证据版本</td></tr></tbody></table></article>
+<article id="lance_embeddings"><small>Lance　/　Lance</small><h2>lance_embeddings</h2><p>可选的语义索引。模型和维度写入分区清单，示例维度 768，首版可不生成。</p><p>来源　catalog, lessons</p><p>可见范围　继承来源访问控制，禁用原始 Prompt 与员工私密材料</p><table><thead><tr><th>字段</th><th>类型</th><th>约束</th><th>语义</th></tr></thead><tbody><tr><td>scope_id</td><td>utf8</td><td>键</td><td>空间，与授权过滤条件严格匹配</td></tr><tr><td>source_watermark</td><td>int64</td><td>必填</td><td>构建所用的事件序号上界</td></tr><tr><td>generation</td><td>utf8</td><td>必填</td><td>同批快照标识</td></tr><tr><td>acl</td><td>utf8</td><td>必填</td><td>索引访问级别</td></tr><tr><td>kind</td><td>utf8</td><td>键</td><td>catalog 或 lessons</td></tr><tr><td>row_key</td><td>utf8</td><td>键</td><td>来源行键</td></tr><tr><td>model_ref</td><td>utf8</td><td>键</td><td>模型、维度和预处理版本</td></tr><tr><td>source_hash</td><td>utf8</td><td>必填</td><td>参与编码的内容摘要</td></tr><tr><td>vector</td><td>fixed_size_list&lt;float32,768&gt;</td><td>必填</td><td>同一模型下的特征向量</td></tr></tbody></table></article></div></div>
+</main>
+<script>
+const q=document.querySelector('#q'), rows=[...document.querySelectorAll('article')], links=[...document.querySelectorAll('#navlinks a')]
+function filter(){
+ const value=q.value.trim().toLowerCase()
+ let count=0
+ rows.forEach((r,i)=>{
+  const fields=[r.id,r.querySelector('p').textContent,r.querySelector('table').textContent]
+  const show=fields.join(' ').toLowerCase().includes(value)
+  r.hidden=links[i].hidden=!show
+  if(show)count++
+ })
+ document.querySelector('#empty').hidden=count>0
+}
+function highlight(){links.forEach(a=>a.classList.toggle('on',a.hash===location.hash))}
+document.addEventListener('click', e=>{const a=e.target.closest('a[href^="#"]');if(a&&q.value){q.value='';filter()}})
+q.addEventListener('input',filter)
+window.addEventListener('hashchange',()=>{if(q.value){q.value='';filter()}highlight()})
+highlight()
+</script></body></html>

@@ -1,0 +1,355 @@
+{
+  "format": "Logical projection contract v0.1, Arrow types. Question mark indicates nullable. One physical partition per scope and access class.",
+  "common": {
+    "scope_id": [
+      "utf8",
+      "空间，与授权过滤条件严格匹配"
+    ],
+    "source_watermark": [
+      "int64",
+      "构建所用的事件序号上界"
+    ],
+    "generation": [
+      "utf8",
+      "同批快照标识"
+    ],
+    "acl": [
+      "utf8",
+      "索引访问级别"
+    ]
+  },
+  "projections": {
+    "catalog": {
+      "desc": "每个成果版本一行。可搜索历史，实际加载前回查生产指针。",
+      "key": [
+        "scope_id",
+        "version_id"
+      ],
+      "source": "items, versions, seals, runs, reviews, current_checks, production_catalog, version_links",
+      "audience": "已授权项目成员，排除受限原文及员工机密",
+      "columns": {
+        "version_id": [
+          "utf8",
+          "版本主键"
+        ],
+        "item_id": [
+          "utf8",
+          "逻辑对象"
+        ],
+        "item_key": [
+          "utf8",
+          "精确匹配键"
+        ],
+        "kind": [
+          "utf8",
+          "成果类型"
+        ],
+        "label": [
+          "utf8",
+          "本对象显示版本"
+        ],
+        "summary": [
+          "utf8",
+          "对项目成员可见的描述"
+        ],
+        "facets_json": [
+          "utf8",
+          "使用范围与标签"
+        ],
+        "uri": [
+          "utf8?",
+          "受控文件定位符"
+        ],
+        "sha256": [
+          "utf8?",
+          "内容摘要"
+        ],
+        "run_id": [
+          "utf8?",
+          "生产执行"
+        ],
+        "session_id": [
+          "utf8?",
+          "主触发会话"
+        ],
+        "session_label": [
+          "utf8?",
+          "授权可见的会话名"
+        ],
+        "leader_status": [
+          "utf8",
+          "Leader 审核"
+        ],
+        "owner_status": [
+          "utf8",
+          "Owner 审核"
+        ],
+        "tech_status": [
+          "utf8",
+          "通过、失败、阻塞、缺证或不适用"
+        ],
+        "live": [
+          "bool",
+          "是否是当前有效组合"
+        ],
+        "skill_refs": [
+          "list<utf8>",
+          "锁定的 Skill 版本与固定路径组成的 JSON 字符串列表"
+        ],
+        "test_ids": [
+          "list<utf8>",
+          "适用用例版本"
+        ],
+        "component_ids": [
+          "list<utf8>",
+          "组合成员版本"
+        ]
+      }
+    },
+    "lineage": {
+      "desc": "可导航的血缘边。正反向追查，由经过外键约束的业务记录推导。",
+      "key": [
+        "scope_id",
+        "edge_id"
+      ],
+      "source": "task_prompts, prompt_links, prompt_refs, runs, run_inputs, versions, version_links, checks, reviews, incidents, incident_actions, handoffs, deliveries, delivery_items",
+      "audience": "项目内授权可见的端点交集，不投影跨项目交换边",
+      "columns": {
+        "edge_id": [
+          "utf8",
+          "来源表、复合键和边类型稳定编码"
+        ],
+        "from_kind": [
+          "utf8",
+          "起点类型"
+        ],
+        "from_id": [
+          "utf8",
+          "起点 ID"
+        ],
+        "relation": [
+          "utf8",
+          "有向边语义"
+        ],
+        "to_kind": [
+          "utf8",
+          "终点类型"
+        ],
+        "to_id": [
+          "utf8",
+          "终点 ID"
+        ],
+        "source_key": [
+          "utf8",
+          "权威记录的复合键"
+        ],
+        "basis": [
+          "utf8",
+          "明确、推断、历史自报或复核"
+        ],
+        "reason": [
+          "utf8?",
+          "可分享的变更原因"
+        ]
+      }
+    },
+    "employee": {
+      "desc": "每次任用或配置变化一行。最新状态与历次表现分开保留。",
+      "key": [
+        "scope_id",
+        "event_no"
+      ],
+      "source": "actors, employee_events, runs, handoffs, reviews, incidents, checks",
+      "audience": "本空间 Owner 与负责该岗位的 Leader，仅允许匿名汇总上提",
+      "columns": {
+        "event_no": [
+          "int64",
+          "任用事件序号"
+        ],
+        "employee_id": [
+          "utf8",
+          "稳定员工 ID"
+        ],
+        "profile_id": [
+          "utf8?",
+          "岗位版本"
+        ],
+        "state": [
+          "utf8",
+          "任用状态"
+        ],
+        "is_current": [
+          "bool",
+          "空间内最新事件"
+        ],
+        "reason": [
+          "utf8",
+          "任用依据摘要"
+        ],
+        "run_count": [
+          "int64",
+          "该配置快照的执行样本数"
+        ],
+        "proven_skills": [
+          "list<utf8>",
+          "有验收记录的技能版本"
+        ],
+        "incident_ids": [
+          "list<utf8>",
+          "带依据的关联问题，执行与漏审分列查看"
+        ],
+        "case_ref": [
+          "utf8?",
+          "受限档案入口"
+        ]
+      }
+    },
+    "prompt_effects": {
+      "desc": "每个项目输入一行。无后续结果的咨询也保留，所有列表允许为空。",
+      "key": [
+        "scope_id",
+        "prompt_id"
+      ],
+      "source": "sessions, prompts, task_prompts, runs, prompt_refs, reviews, versions, deliveries, delivery_items",
+      "audience": "Owner 私有复盘空间，按 Owner 单独分区",
+      "columns": {
+        "prompt_id": [
+          "utf8",
+          "消息 ID"
+        ],
+        "owner_id": [
+          "utf8",
+          "提交人"
+        ],
+        "session_id": [
+          "utf8",
+          "会话 ID"
+        ],
+        "session_label": [
+          "utf8",
+          "原会话名"
+        ],
+        "seq": [
+          "int64",
+          "会话内顺序"
+        ],
+        "sent_at": [
+          "timestamp[us,UTC]?",
+          "原始时间"
+        ],
+        "anchor": [
+          "utf8",
+          "私有 prompts.md 中的稳定锚点"
+        ],
+        "intents": [
+          "list<utf8>",
+          "意图集合"
+        ],
+        "task_ids": [
+          "list<utf8>",
+          "任务集合"
+        ],
+        "milestone_ids": [
+          "list<utf8>",
+          "里程碑集合"
+        ],
+        "run_ids": [
+          "list<utf8>",
+          "直接触发的执行"
+        ],
+        "output_ids": [
+          "list<utf8>",
+          "直接产生的成果版本"
+        ],
+        "review_ids": [
+          "list<int64>",
+          "引起的裁决"
+        ],
+        "delivery_ids": [
+          "list<utf8>",
+          "触发的实际交付批次"
+        ]
+      }
+    },
+    "lessons": {
+      "desc": "每个经验片段一行，包括适用场景、正反例与可复用测试。",
+      "key": [
+        "scope_id",
+        "lesson_id"
+      ],
+      "source": "incidents, incident_actions, versions, checks, reviews",
+      "audience": "新员工仅可见授权范围内已脱敏的案例",
+      "columns": {
+        "lesson_id": [
+          "utf8",
+          "片段标识"
+        ],
+        "incident_id": [
+          "utf8?",
+          "本空间缺陷来源"
+        ],
+        "module": [
+          "utf8",
+          "模块"
+        ],
+        "symptom": [
+          "utf8",
+          "可观察症状"
+        ],
+        "remedy": [
+          "utf8",
+          "复现与修复方法"
+        ],
+        "skill_ids": [
+          "list<utf8>",
+          "适用 Skill 版本"
+        ],
+        "test_ids": [
+          "list<utf8>",
+          "回归测试版本"
+        ],
+        "counterexamples": [
+          "list<utf8>",
+          "失败样本版本"
+        ],
+        "evidence_id": [
+          "utf8?",
+          "可复核证据版本"
+        ]
+      }
+    },
+    "embeddings": {
+      "desc": "可选的语义索引。模型和维度写入分区清单，示例维度 768，首版可不生成。",
+      "key": [
+        "scope_id",
+        "kind",
+        "row_key",
+        "model_ref"
+      ],
+      "source": "catalog, lessons",
+      "audience": "继承来源访问控制，禁用原始 Prompt 与员工私密材料",
+      "columns": {
+        "kind": [
+          "utf8",
+          "catalog 或 lessons"
+        ],
+        "row_key": [
+          "utf8",
+          "来源行键"
+        ],
+        "model_ref": [
+          "utf8",
+          "模型、维度和预处理版本"
+        ],
+        "source_hash": [
+          "utf8",
+          "参与编码的内容摘要"
+        ],
+        "vector": [
+          "fixed_size_list<float32,768>",
+          "同一模型下的特征向量"
+        ]
+      }
+    }
+  }
+}

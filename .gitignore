@@ -1,0 +1,13 @@
+# Private runtime data, credentials, generated caches
+/runtime/
+/private/
+/stores/
+/.env
+.env.*
+!.env.example
+*.sqlite*
+*.db
+*.lance/
+*.pyc
+__pycache__/
+.venv/
