@@ -1,6 +1,8 @@
 # Agent Company · 公司知识系统
 
-**RFC 0001 · 架构评审稿 v0.1 · 尚未投产**
+**RFC 0001 · 架构评审稿 v0.1 · 本机采集试点**
+
+[会话交接与私有索引](docs/bridge.md) 支持设计档案和按书名隔离的读书笔记。调度器与原始会话保存在授权设备上。
 
 猫咖是第一个接入项目。公司管理可复用方法和任用标准，项目决定自己的产品、资产、审核结论与发布节奏。
 
@@ -27,14 +29,14 @@
 ## 本次交付与验证
 
 - [SQLite 契约](schema/company.sql) 定义 27 张业务表、57 组外键、9 个视图及索引和触发器。以空库建模，未编写现有数据库迁移。
-- [Lance 契约](schema/lance.json) 定义 6 张逻辑投影的字段、类型、来源与读取边界。尚未安装或连接 LanceDB。
+- [Lance 契约](schema/lance.json) 定义 6 张逻辑投影。采集器生成 5 张 LanceDB 表，可选的向量索引暂不生成。
 - [测试](tests/test_design.py) 只用虚构 ID 在内存建库。样例摘要是占位值，测试覆盖关系规则，不证明文件、模型或媒体质量。
-- 本仓库不含猫咖原始对话、员工档案、真实媒体或游戏代码。未接入自动采集、权限服务、生产查询命令或常驻进程。
+- Git 保存工具与契约。私有聊天导出、消息映射、SQLite、Lance 和素材不提交。调度由本机应用提供，未部署共享权限服务。
 
 在仓库根目录用 Python 3.11+ 和带 JSON 支持的 SQLite 3.40+ 执行。无需网络或第三方 Python 库。
 
 ```sh
-python -B tests/test_design.py
+python -B -m unittest discover -s tests
 python -B tools/dictionary.py --check
 ```
 
